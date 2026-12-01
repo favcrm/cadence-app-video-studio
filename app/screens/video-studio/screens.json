@@ -1,0 +1,132 @@
+{
+  "contract": "app-screens/v2",
+  "app": "video-studio",
+  "entry": "client.js",
+  "startup": [
+    "runtime.js",
+    "client.js"
+  ],
+  "assets": [
+    {
+      "name": "runtime.js",
+      "media_type": "text/javascript",
+      "size": 191029,
+      "sha256": "sha256:b1d88eba347de58e01413be3184940e39def3b5a951a14eb9d4fa7d68d6adff8"
+    },
+    {
+      "name": "client.js",
+      "media_type": "text/javascript",
+      "size": 116553,
+      "sha256": "sha256:fa566974a3cc53f058071201246486c8d48cb70eedd2043a2eb93482ea9aa324"
+    },
+    {
+      "name": "video-studio.css",
+      "media_type": "text/css",
+      "size": 33368,
+      "sha256": "sha256:9094a03add55354f23846a003c097ce4a46b6c9b3e41cf4bab2ca6717eb438b3"
+    }
+  ],
+  "provenance": {
+    "source_digest": "sha256:fa58006c16ec4d051207fe1edecedd445ce52a7bb7b5dd512b4d1350d046cfdb",
+    "sdk_digest": "sha256:fd65c974511e63b3996e9fa7e438fb4e39df5f508d11636116ef150fcc123e35",
+    "toolchain_digest": "sha256:e21cfc8222db408abe6ba5a482520639d9cf4b96481c19aff4b4246af8a65e42"
+  },
+  "host_contract": "screen-records.v1",
+  "may": [
+    "records.call"
+  ],
+  "tools": {},
+  "operations": [
+    "records.list",
+    "records.show",
+    "records.create",
+    "records.update",
+    "records.batch",
+    "brands.list",
+    "brands.show"
+  ],
+  "navigation": {
+    "section_query": "video",
+    "default_section": "studio",
+    "sections": [
+      {
+        "id": "studio",
+        "label": "Studio",
+        "i18n": {
+          "zh-TW": {
+            "label": "製作室"
+          }
+        }
+      },
+      {
+        "id": "projects",
+        "label": "Projects",
+        "i18n": {
+          "zh-TW": {
+            "label": "影片專案"
+          }
+        }
+      },
+      {
+        "id": "templates",
+        "label": "Templates",
+        "i18n": {
+          "zh-TW": {
+            "label": "動態範本"
+          }
+        }
+      },
+      {
+        "id": "brand",
+        "label": "Brand",
+        "i18n": {
+          "zh-TW": {
+            "label": "品牌設定"
+          }
+        }
+      }
+    ]
+  },
+  "views": [
+    {
+      "id": "project",
+      "label": {
+        "en": "Video project",
+        "zh-TW": "影片專案"
+      },
+      "section": "studio",
+      "params": {
+        "id": {
+          "type": "string",
+          "required": true
+        },
+        "mode": {
+          "type": "enum",
+          "values": [
+            "preview",
+            "edit"
+          ]
+        }
+      }
+    },
+    {
+      "id": "library",
+      "label": {
+        "en": "Video projects",
+        "zh-TW": "影片專案庫"
+      },
+      "section": "projects",
+      "params": {
+        "status": {
+          "type": "enum",
+          "values": [
+            "all",
+            "ready",
+            "rendering",
+            "draft"
+          ]
+        }
+      }
+    }
+  ]
+}

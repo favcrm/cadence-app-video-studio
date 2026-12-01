@@ -1,0 +1,42 @@
+{
+  "contract": "app-chat/v1",
+  "app": "video-studio",
+  "contexts": [
+    {
+      "id": "studio",
+      "label": "Studio",
+      "prompts": [
+        "Break this product brief into 4 punchy 9:16 Reel scenes",
+        "Rewrite Scene 1 hook in zh-HK matching the active Brand Kit",
+        "Check captions against the active Workspace Brand Kit guardrails"
+      ],
+      "record": {
+        "label": "Project"
+      }
+    },
+    {
+      "id": "projects",
+      "label": "Projects",
+      "prompts": [
+        "List all draft and ready video projects",
+        "Open the newest 9:16 Reel in Chat Canvas"
+      ]
+    },
+    {
+      "id": "templates",
+      "label": "Templates",
+      "prompts": [
+        "Recommend a HyperFrames template for a product launch Reel",
+        "Create a 15-second 3-point listicle storyboard from a template"
+      ]
+    },
+    {
+      "id": "brand",
+      "label": "Brand",
+      "prompts": [
+        "Inspect global/brands/default/ and summarize voice and forbidden claims",
+        "Audit the active video project captions against Brand Kit guardrails"
+      ]
+    }
+  ]
+}

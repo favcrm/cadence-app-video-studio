@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "operations": [
+    {
+      "op": "create_table",
+      "table": "video_projects",
+      "columns": [
+        { "name": "project_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "title", "type": "text", "nullable": false, "max_length": 160 },
+        { "name": "brand_slug", "type": "text", "nullable": false, "max_length": 48, "default": "default" },
+        { "name": "aspect", "type": "text", "nullable": false, "enum": ["9:16", "16:9", "1:1"], "default": "9:16" },
+        { "name": "resolution", "type": "text", "nullable": false, "max_length": 24, "default": "1080x1920" },
+        { "name": "engine", "type": "text", "nullable": false, "max_length": 64, "default": "Seedance 2.5 + HyperFrames" },
+        { "name": "status", "type": "text", "nullable": false, "enum": ["draft", "rendering", "ready"], "default": "draft" },
+        { "name": "caption_style", "type": "text", "nullable": false, "enum": ["kinetic", "clean", "minimal", "off"], "default": "kinetic" },
+        { "name": "caption_pos", "type": "text", "nullable": false, "enum": ["safe", "lower", "center"], "default": "safe" },
+        { "name": "audio_json", "type": "json", "nullable": false },
+        { "name": "est_cost_micros", "type": "integer", "nullable": false, "default": 0 },
+        { "name": "updated_label", "type": "text", "nullable": false, "max_length": 40, "default": "just now" }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "video_projects",
+      "name": "video_projects_key",
+      "columns": ["project_key"],
+      "unique": true
+    },
+    {
+      "op": "create_table",
+      "table": "video_scenes",
+      "columns": [
+        { "name": "scene_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "project_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "sort_order", "type": "integer", "nullable": false },
+        { "name": "title", "type": "text", "nullable": false, "max_length": 120 },
+        { "name": "source", "type": "text", "nullable": false, "enum": ["Seedance 2.5", "HyperFrames", "Upload R2"] },
+        { "name": "prompt", "type": "text", "nullable": false, "max_length": 1200 },
+        { "name": "hook", "type": "text", "nullable": false, "max_length": 48 },
+        { "name": "caption", "type": "text", "nullable": false, "max_length": 120 },
+        { "name": "duration_ds", "type": "integer", "nullable": false, "default": 40 },
+        { "name": "motion", "type": "text", "nullable": false, "enum": ["zoom", "pan", "static"], "default": "zoom" },
+        { "name": "transition", "type": "text", "nullable": false, "enum": ["Cut", "Crossfade 0.3s", "Slide up"], "default": "Cut" },
+        { "name": "art_kind", "type": "text", "nullable": false, "enum": ["kinetic", "pour", "card", "wave", "outro"], "default": "kinetic" },
+        { "name": "job_id", "type": "text", "nullable": false, "max_length": 80 },
+        { "name": "job_state", "type": "text", "nullable": false, "enum": ["ready", "rendering", "failed"], "default": "ready" },
+        { "name": "asset_wiki_path", "type": "text", "nullable": true, "max_length": 200 },
+        { "name": "asset_sha256", "type": "text", "nullable": true, "max_length": 64 }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "video_scenes",
+      "name": "video_scenes_key",
+      "columns": ["scene_key"],
+      "unique": true
+    },
+    {
+      "op": "create_index",
+      "table": "video_scenes",
+      "name": "video_scenes_project_idx",
+      "columns": ["project_key"],
+      "unique": false
+    },
+    {
+      "op": "create_table",
+      "table": "video_renders",
+      "columns": [
+        { "name": "render_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "project_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "tier", "type": "text", "nullable": false, "enum": ["ffmpeg", "hybrid"], "default": "hybrid" },
+        { "name": "preset", "type": "text", "nullable": false, "max_length": 80 },
+        { "name": "status", "type": "text", "nullable": false, "enum": ["queued", "rendering", "ready", "failed"], "default": "ready" },
+        { "name": "wiki_path", "type": "text", "nullable": false, "max_length": 200 },
+        { "name": "sha256", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "size_bytes", "type": "integer", "nullable": false },
+        { "name": "cost_micros", "type": "integer", "nullable": false, "default": 0 },
+        { "name": "rendered_at", "type": "text", "nullable": false, "max_length": 40 }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "video_renders",
+      "name": "video_renders_key",
+      "columns": ["render_key"],
+      "unique": true
+    },
+    {
+      "op": "create_index",
+      "table": "video_renders",
+      "name": "video_renders_project_idx",
+      "columns": ["project_key"],
+      "unique": false
+    },
+    {
+      "op": "create_table",
+      "table": "audit_events",
+      "columns": [
+        { "name": "event_key", "type": "text", "nullable": false, "max_length": 64 },
+        { "name": "project_key", "type": "text", "nullable": true, "max_length": 64 },
+        { "name": "event_kind", "type": "text", "nullable": false, "enum": ["project_created", "scene_edited", "render_registered", "social_handoff"] },
+        { "name": "actor", "type": "text", "nullable": false, "max_length": 80 },
+        { "name": "summary", "type": "text", "nullable": false, "max_length": 240 },
+        { "name": "recorded_at", "type": "text", "nullable": false, "max_length": 40 }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "audit_events",
+      "name": "audit_events_key",
+      "columns": ["event_key"],
+      "unique": true
+    }
+  ]
+}

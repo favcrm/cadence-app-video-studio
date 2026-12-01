@@ -1,0 +1,83 @@
+{
+  "contract": "app-storage/v1",
+  "app": "video-studio",
+  "record_kind": "video_project",
+  "schema_version": 1,
+  "compatible_schema_versions": [1],
+  "default_table": "video_projects",
+  "migrations": [
+    {
+      "version": 1,
+      "path": "storage/001-initial.json",
+      "sha256": "sha256:f688c6273462e990005d78ea766f894faab7a36438b7d3099579b3f404291db0"
+    }
+  ],
+  "record_search_columns": ["project_key", "title", "brand_slug"],
+  "record_write_schema": {
+    "type": "object",
+    "required": ["operation", "after"],
+    "properties": {
+      "after": {
+        "type": "object",
+        "required": ["project_key", "title", "brand_slug", "aspect"],
+        "properties": {
+          "project_key": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{3,40}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "brand_slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,48}$"
+          },
+          "aspect": {
+            "type": "string",
+            "enum": ["9:16", "16:9", "1:1"]
+          },
+          "est_cost_micros": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "tables": {
+    "video_projects": {
+      "read_role": "owner",
+      "immutable_columns": ["project_key"]
+    },
+    "video_scenes": {
+      "read_role": "owner",
+      "search_columns": ["title", "hook", "caption"],
+      "immutable_columns": ["scene_key"],
+      "references": [
+        {
+          "column": "project_key",
+          "table": "video_projects",
+          "key": "project_key"
+        }
+      ]
+    },
+    "video_renders": {
+      "read_role": "owner",
+      "search_columns": ["render_key", "wiki_path"],
+      "immutable_columns": ["render_key"],
+      "references": [
+        {
+          "column": "project_key",
+          "table": "video_projects",
+          "key": "project_key"
+        }
+      ]
+    },
+    "audit_events": {
+      "read_role": "owner",
+      "append_only": true,
+      "immutable_columns": ["event_key"]
+    }
+  }
+}
