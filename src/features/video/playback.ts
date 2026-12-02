@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredRecord, VideoSceneProfile } from "../../domain/video";
 
 export interface TimelineMetrics {
@@ -8,6 +8,20 @@ export interface TimelineMetrics {
   sceneDurationMs: number;
   sceneElapsedMs: number;
   sceneProgress: number;
+}
+
+export function advancePlayhead(
+  currentMs: number,
+  dtMs: number,
+  totalMs: number,
+): { nextMs: number; finished: boolean } {
+  if (totalMs <= 0) return { nextMs: 0, finished: true };
+  const dt = Math.min(250, Math.max(0, dtMs));
+  const next = Math.max(0, currentMs) + dt;
+  if (next >= totalMs) {
+    return { nextMs: 0, finished: true };
+  }
+  return { nextMs: next, finished: false };
 }
 
 export function sceneStartMsAt(
@@ -64,7 +78,7 @@ export function computeTimelineState(
   };
 }
 
-/** 60fps requestAnimationFrame timeline transport shared between Studio and Canvas. */
+/** Smooth wall-clock interval transport (immune to occluded/Xvfb rAF suspension). */
 export function usePlaybackClock(
   scenes: readonly StoredRecord<VideoSceneProfile>[],
   opts: { keyboardShortcuts?: boolean } = {},
@@ -72,6 +86,7 @@ export function usePlaybackClock(
   const [playing, setPlaying] = useState(false);
   const [playheadMs, setPlayheadMs] = useState(0);
   const [manualIdx, setManualIdx] = useState(0);
+  const playheadRef = useRef(0);
 
   const metrics = playing
     ? computeTimelineState(scenes, playheadMs)
@@ -93,38 +108,33 @@ export function usePlaybackClock(
 
   useEffect(() => {
     if (!playing || scenes.length === 0) return;
-    let rafId = 0;
-    let lastTs = performance.now();
+    let lastTs = Date.now();
     const totalMs = sceneStartMsAt(scenes, scenes.length);
-    const tick = (now: number) => {
-      const dt = Math.min(100, Math.max(0, now - lastTs));
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const step = advancePlayhead(playheadRef.current, now - lastTs, totalMs);
       lastTs = now;
-      let finished = false;
-      setPlayheadMs((prev) => {
-        const next = prev + dt;
-        if (next >= totalMs) {
-          finished = true;
-          return 0;
-        }
-        return next;
-      });
-      if (finished) {
-        setPlaying(false);
+      playheadRef.current = step.nextMs;
+      if (step.finished) {
+        setPlayheadMs(0);
         setManualIdx(0);
+        setPlaying(false);
+        window.clearInterval(timer);
         return;
       }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+      setPlayheadMs(step.nextMs);
+    }, 33);
+    return () => window.clearInterval(timer);
   }, [playing, scenes]);
 
   const selectScene = useCallback(
     (idx: number) => {
       const clamped = Math.max(0, Math.min(idx, Math.max(0, scenes.length - 1)));
+      const start = sceneStartMsAt(scenes, clamped);
       setPlaying(false);
       setManualIdx(clamped);
-      setPlayheadMs(sceneStartMsAt(scenes, clamped));
+      playheadRef.current = start;
+      setPlayheadMs(start);
     },
     [scenes],
   );
@@ -132,8 +142,10 @@ export function usePlaybackClock(
   const seekMs = useCallback(
     (ms: number) => {
       const state = computeTimelineState(scenes, ms);
+      const bounded = Math.max(0, Math.min(ms, state.totalMs));
       setManualIdx(state.sceneIdx);
-      setPlayheadMs(Math.max(0, Math.min(ms, state.totalMs)));
+      playheadRef.current = bounded;
+      setPlayheadMs(bounded);
     },
     [scenes],
   );
@@ -141,13 +153,14 @@ export function usePlaybackClock(
   const togglePlay = useCallback(() => {
     if (scenes.length === 0) return;
     setPlaying((wasPlaying) => {
-      if (!wasPlaying && playheadMs >= sceneStartMsAt(scenes, scenes.length) - 50) {
+      if (!wasPlaying && playheadRef.current >= sceneStartMsAt(scenes, scenes.length) - 50) {
         setManualIdx(0);
+        playheadRef.current = 0;
         setPlayheadMs(0);
       }
       return !wasPlaying;
     });
-  }, [playheadMs, scenes]);
+  }, [scenes]);
 
   useEffect(() => {
     if (!opts.keyboardShortcuts) return;
