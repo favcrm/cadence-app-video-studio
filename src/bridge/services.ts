@@ -62,7 +62,6 @@ export interface CallArgs {
     view?: "list" | "new";
     record_id?: string | null;
     segment_id?: string | null;
-    params?: Readonly<Record<string, string>>;
     replace?: boolean;
   };
 }
@@ -75,7 +74,7 @@ export const CALL_FIELDS: Record<keyof CallArgs, readonly string[]> = {
   "records.batch": ["items"],
   "brands.list": [],
   "brands.show": ["slug"],
-  "screen.route.patch": ["section", "view", "record_id", "segment_id", "params", "replace"],
+  "screen.route.patch": ["section", "view", "record_id", "segment_id", "replace"],
 };
 
 export const OPERATIONS = Object.keys(CALL_FIELDS);

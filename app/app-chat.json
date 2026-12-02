@@ -6,9 +6,9 @@
       "id": "studio",
       "label": "Studio",
       "prompts": [
-        "Break this product brief into 4 punchy 9:16 Reel scenes",
-        "Rewrite Scene 1 hook in zh-HK matching the active Brand Kit",
-        "Check captions against the active Workspace Brand Kit guardrails"
+        "Generate an AI clip for this scene with the default model",
+        "Add a closing CTA scene, rewrite zh-HK captions, open Canvas",
+        "Check all scenes against the active Workspace Brand Kit"
       ],
       "record": {
         "label": "Project"
@@ -18,7 +18,8 @@
       "id": "projects",
       "label": "Projects",
       "prompts": [
-        "List all draft and ready video projects",
+        "Create a 9:16 Reel storyboard and generate AI B-roll clips",
+        "List active and archived video projects",
         "Open the newest 9:16 Reel in Chat Canvas"
       ]
     },
@@ -26,16 +27,16 @@
       "id": "templates",
       "label": "Templates",
       "prompts": [
-        "Recommend a HyperFrames template for a product launch Reel",
-        "Create a 15-second 3-point listicle storyboard from a template"
+        "Create a new 9:16 product launch Reel from the Brand Kit",
+        "Build a 15s 3-point listicle storyboard and open Chat Canvas"
       ]
     },
     {
       "id": "brand",
       "label": "Brand",
       "prompts": [
-        "Inspect global/brands/default/ and summarize voice and forbidden claims",
-        "Audit the active video project captions against Brand Kit guardrails"
+        "Inspect global/brands/default/ and summarize voice and rules",
+        "Audit active video project captions against Brand Kit rules"
       ]
     }
   ]

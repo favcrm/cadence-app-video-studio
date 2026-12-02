@@ -6,6 +6,7 @@ const root = resolve(import.meta.dirname, "../..");
 const skillsRoot = resolve(root, "app/skills");
 
 const EXPECTED_SKILLS = [
+  "clip-generator",
   "hyperframes-template",
   "storyboard-editor",
   "video-director",

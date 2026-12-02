@@ -38,10 +38,31 @@ const appFiles = {
   "app.md": readFileSync(join(root, "app/app.md"), "utf8"),
   "app-storage.json": readFileSync(join(root, "app/app-storage.json"), "utf8"),
   "storage/001-initial.json": readFileSync(join(root, "app/storage/001-initial.json"), "utf8"),
+  "storage/002-agent-video-clips.json": readFileSync(
+    join(root, "app/storage/002-agent-video-clips.json"),
+    "utf8",
+  ),
 };
 
+const appStorageV1 = JSON.stringify({
+  ...JSON.parse(appFiles["app-storage.json"]),
+  schema_version: 1,
+  compatible_schema_versions: [1],
+  migrations: [JSON.parse(appFiles["app-storage.json"]).migrations[0]],
+});
+
+const preparedV1 = await prepareAppStorage(
+  {
+    "app.md": appFiles["app.md"],
+    "app-storage.json": appStorageV1,
+    "storage/001-initial.json": appFiles["storage/001-initial.json"],
+  },
+  "video-studio",
+);
+if (!preparedV1) throw new Error("prepareAppStorage v1 returned null");
+
 const prepared = await prepareAppStorage(appFiles, "video-studio");
-if (!prepared) throw new Error("prepareAppStorage returned null for video-studio");
+if (!prepared) throw new Error("prepareAppStorage v2 returned null for video-studio");
 
 const db = new (await import("bun:sqlite")).Database(":memory:");
 for (const ddl of APP_RECORD_TABLE_STATEMENTS) db.exec(ddl);
@@ -76,10 +97,6 @@ const storage = new TenantAppStorage(sql);
 const scope = { installId: "install_video_check", contextId: "default" };
 const owner = { id: "owner_1", label: "Owner" };
 
-tx(() => {
-  storage.apply(scope.installId, "video-studio", prepared, 1_000);
-});
-
 async function callHost(operation, args, opts = {}) {
   return serveAppRecords({
     sql,
@@ -96,7 +113,11 @@ async function callHost(operation, args, opts = {}) {
   });
 }
 
-// 1. Seed starter workspace via records.batch
+// Test real v1 -> v2 migration with existing seeded rows before running v2 assertions
+tx(() => {
+  storage.apply(scope.installId, "video-studio", preparedV1, 1_000);
+});
+
 const batchRes = await callHost("records.batch", {
   items: STARTER_SEED.map((item) => ({
     table: item.table,
@@ -105,7 +126,29 @@ const batchRes = await callHost("records.batch", {
   })),
 });
 if (batchRes.status !== 200) {
-  throw new Error(`Starter batch failed: ${batchRes.status} ${JSON.stringify(batchRes.body)}`);
+  throw new Error(`Starter batch on v1 failed: ${batchRes.status} ${JSON.stringify(batchRes.body)}`);
+}
+
+tx(() => {
+  storage.apply(scope.installId, "video-studio", prepared, 1_500);
+});
+
+// Verify new v2 fields (video_model, media_ref, archived) work via records.update
+const scenesAfterUpgrade = await callHost("records.list", { table: "video_scenes", limit: 10 });
+const firstScene = scenesAfterUpgrade.body.records[0];
+const upgradePatch = await callHost("records.update", {
+  table: "video_scenes",
+  record_id: firstScene.id,
+  expected_revision: firstScene.revision,
+  profile: {
+    ...firstScene.profile,
+    video_model: null,
+    media_ref: "med_test_clip_01",
+    archived: false,
+  },
+});
+if (upgradePatch.status !== 200) {
+  throw new Error(`v2 update failed: ${upgradePatch.status} ${JSON.stringify(upgradePatch.body)}`);
 }
 
 // 2. Verify list counts per table

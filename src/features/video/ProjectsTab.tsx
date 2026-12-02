@@ -11,26 +11,40 @@ import {
 import { useLocale } from "./locale";
 import { SceneArtwork } from "./SceneStage";
 
+type ProjectFilter = "all" | VideoStatus | "archived";
+
 interface ProjectsTabProps {
   projects: StoredRecord<VideoProjectProfile>[];
   scenes: StoredRecord<VideoSceneProfile>[];
-  initialFilter?: "all" | VideoStatus;
+  initialFilter?: ProjectFilter;
+  readOnly?: boolean;
+  saving?: boolean;
   onOpenProject: (projectKey: string) => void;
+  onArchiveProject?: (project: StoredRecord<VideoProjectProfile>, archived: boolean) => void;
 }
 
 export function ProjectsTab({
   projects,
   scenes,
   initialFilter = "all",
+  readOnly = false,
+  saving = false,
   onOpenProject,
+  onArchiveProject,
 }: ProjectsTabProps) {
   const { t } = useLocale();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | VideoStatus>(initialFilter);
+  const [filter, setFilter] = useState<ProjectFilter>(initialFilter);
 
   const q = query.trim().toLowerCase();
   const filtered = projects.filter((p) => {
-    if (filter !== "all" && p.profile.status !== filter) return false;
+    const isArchived = p.profile.archived === true;
+    if (filter === "archived") {
+      if (!isArchived) return false;
+    } else {
+      if (isArchived) return false;
+      if (filter !== "all" && p.profile.status !== filter) return false;
+    }
     if (
       q &&
       !p.profile.title.toLowerCase().includes(q) &&
@@ -60,7 +74,8 @@ export function ProjectsTab({
               ["ready", t("filterReady")],
               ["rendering", t("filterRendering")],
               ["draft", t("filterDraft")],
-            ] as ["all" | VideoStatus, string][]
+              ["archived", t("filterArchived")],
+            ] as [ProjectFilter, string][]
           ).map(([k, lbl]) => (
             <button
               key={k}
@@ -96,6 +111,7 @@ export function ProjectsTab({
             const pScenes = scenes.filter((s) => s.profile.project_key === p.profile.project_key);
             const first = pScenes[0]?.profile;
             const dur = projectTotalDs(pScenes.map((s) => s.profile));
+            const isArchived = p.profile.archived === true;
             return (
               <article key={p.id} className="vs-card">
                 <button
@@ -111,7 +127,9 @@ export function ProjectsTab({
                       compact
                     />
                   )}
-                  <span className="vs-thumb-badge">{p.profile.status}</span>
+                  <span className="vs-thumb-badge">
+                    {isArchived ? t("filterArchived") : p.profile.status}
+                  </span>
                   <span className="vs-thumb-dur num">{fmtDeciseconds(dur)}</span>
                 </button>
                 <div className="vs-card-body">
@@ -123,9 +141,19 @@ export function ProjectsTab({
                     <span>{pScenes.length} scenes</span>
                   </div>
                   <div className="vs-card-foot">
+                    {!readOnly && onArchiveProject && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={saving}
+                        onClick={() => onArchiveProject(p, !isArchived)}
+                      >
+                        {isArchived ? t("restoreProject") : t("archiveProject")}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
-                      variant="secondary"
+                      variant="primary"
                       onClick={() => onOpenProject(p.profile.project_key)}
                     >
                       {t("openInStudio")}

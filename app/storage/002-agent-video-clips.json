@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "operations": [
+    {
+      "op": "add_column",
+      "table": "video_scenes",
+      "column": {
+        "name": "video_model",
+        "type": "text",
+        "nullable": true,
+        "max_length": 80
+      }
+    },
+    {
+      "op": "add_column",
+      "table": "video_scenes",
+      "column": {
+        "name": "media_ref",
+        "type": "text",
+        "nullable": true,
+        "max_length": 200
+      }
+    },
+    {
+      "op": "add_column",
+      "table": "video_scenes",
+      "column": {
+        "name": "archived",
+        "type": "boolean",
+        "nullable": false,
+        "default": false
+      }
+    },
+    {
+      "op": "add_column",
+      "table": "video_projects",
+      "column": {
+        "name": "archived",
+        "type": "boolean",
+        "nullable": false,
+        "default": false
+      }
+    }
+  ]
+}

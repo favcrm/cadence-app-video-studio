@@ -29,6 +29,7 @@ export interface VideoProjectProfile {
   audio_json: AudioConfig;
   est_cost_micros: number;
   updated_label: string;
+  archived?: boolean;
 }
 
 export interface VideoSceneProfile {
@@ -48,6 +49,32 @@ export interface VideoSceneProfile {
   job_state: "ready" | "rendering" | "failed";
   asset_wiki_path: string | null;
   asset_sha256: string | null;
+  video_model?: string | null;
+  media_ref?: string | null;
+  archived?: boolean;
+}
+
+/** Map stored source enum (`Seedance 2.5` | `HyperFrames` | `Upload R2`) to model-agnostic UI labels. */
+export function sceneSourceLabel(source: SceneSource, locale: "en" | "zh-TW" = "en"): string {
+  if (source === "Seedance 2.5") return locale === "zh-TW" ? "AI 生成影片" : "AI Video";
+  if (source === "HyperFrames") return locale === "zh-TW" ? "動態文字卡" : "Motion Card";
+  return locale === "zh-TW" ? "已有片段" : "Clip Asset";
+}
+
+export function sceneModelLabel(
+  scene: Pick<VideoSceneProfile, "source" | "video_model">,
+  locale: "en" | "zh-TW" = "en",
+): string {
+  if (scene.source !== "Seedance 2.5") return sceneSourceLabel(scene.source, locale);
+  const explicit = scene.video_model?.trim();
+  if (explicit) return explicit;
+  return locale === "zh-TW" ? "預設影片模型" : "Default model (auto)";
+}
+
+export function isPlayableVideoRef(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return /^(https?:\/\/|\/api\/|blob:)/i.test(trimmed);
 }
 
 export interface VideoRenderProfile {
@@ -193,7 +220,7 @@ export const VIDEO_TEMPLATES: readonly VideoTemplate[] = [
   {
     id: "tpl-product-launch",
     title: "Product Launch Reel",
-    category: "HyperFrames · Motion",
+    category: "AI Video · Motion",
     aspect: "9:16",
     duration_ds: 180,
     desc: "Kinetic hook -> close-up product B-roll -> price/spec callout -> branded CTA end card.",
@@ -222,7 +249,7 @@ export const VIDEO_TEMPLATES: readonly VideoTemplate[] = [
   {
     id: "tpl-listicle",
     title: "3-Point Feature Listicle",
-    category: "HyperFrames · Motion",
+    category: "AI Video · Motion",
     aspect: "9:16",
     duration_ds: 150,
     desc: "Fast numbered listicle built for Instagram Reels and Meta Ads hooks.",
@@ -251,7 +278,7 @@ export const VIDEO_TEMPLATES: readonly VideoTemplate[] = [
   {
     id: "tpl-radar-recap",
     title: "Social Radar Trend Recap",
-    category: "HyperFrames · 16:9",
+    category: "Motion · 16:9",
     aspect: "16:9",
     duration_ds: 160,
     desc: "Turns a Market Radar trend signal into a 16:9 horizontal explainer.",
@@ -299,7 +326,7 @@ export const STARTER_SEED: readonly { table: string; record_id: string; profile:
       brand_slug: "default",
       aspect: "9:16",
       resolution: "1080x1920",
-      engine: "Seedance 2.5 + HyperFrames",
+      engine: "AI Video + Motion Cards",
       status: "ready",
       caption_style: "kinetic",
       caption_pos: "safe",
@@ -324,7 +351,7 @@ export const STARTER_SEED: readonly { table: string; record_id: string; profile:
       brand_slug: "atelier-lumen",
       aspect: "1:1",
       resolution: "1080x1080",
-      engine: "HyperFrames + FFmpeg",
+      engine: "Motion + Captions",
       status: "draft",
       caption_style: "minimal",
       caption_pos: "lower",

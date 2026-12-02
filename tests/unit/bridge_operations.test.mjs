@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { operationInventory } from "../../scripts/screen_inputs.mjs";
 import { admitted } from "../../src/bridge/channel.ts";
+import { CALL_FIELDS } from "../../src/bridge/services.ts";
 
 describe("video-studio bridge operation admission", () => {
   test("operationInventory includes screen.route.patch alongside records and brands verbs", () => {
@@ -14,6 +15,16 @@ describe("video-studio bridge operation admission", () => {
       "brands.list",
       "brands.show",
       "screen.route.patch",
+    ]);
+  });
+
+  test("screen.route.patch uses closed host fields without params", () => {
+    expect(CALL_FIELDS["screen.route.patch"]).toEqual([
+      "section",
+      "view",
+      "record_id",
+      "segment_id",
+      "replace",
     ]);
   });
 
