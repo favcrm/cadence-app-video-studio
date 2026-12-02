@@ -26,6 +26,7 @@ describe("video-studio built screen bundle contract", () => {
       "records.batch",
       "brands.list",
       "brands.show",
+      "screen.route.patch",
     ]);
     expect(decl.views.map((v) => v.id)).toEqual(["project", "library"]);
 

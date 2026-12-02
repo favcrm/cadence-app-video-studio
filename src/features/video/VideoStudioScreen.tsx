@@ -329,6 +329,21 @@ export default function VideoStudioScreen() {
 
             {loading && !dataset ? (
               <Loading>{t("loadingWorkspace")}</Loading>
+            ) : section === "templates" ? (
+              <TemplatesTab
+                readOnly={effectiveReadOnly}
+                saving={saving}
+                onUseTemplate={(tpl) => void handleUseTemplate(tpl)}
+              />
+            ) : section === "brand" ? (
+              <BrandTab
+                brandList={brandList}
+                activeBrand={activeBrand}
+                activeSlug={activeBrandSlug}
+                fallback={brandFallback}
+                scenes={projectScenes.map((s) => s.profile)}
+                onSelectBrand={(slug) => setActiveBrandSlug(slug)}
+              />
             ) : !dataset || dataset.projects.length === 0 ? (
               <EmptyState title={t("emptyWorkspaceTitle")} name="video_projects">
                 <p>{t("emptyWorkspaceBody")}</p>
@@ -371,21 +386,6 @@ export default function VideoStudioScreen() {
                   setActiveProjectKey(key);
                   void patchRoute({ section: "studio", params: { id: key } });
                 }}
-              />
-            ) : section === "templates" ? (
-              <TemplatesTab
-                readOnly={effectiveReadOnly}
-                saving={saving}
-                onUseTemplate={(tpl) => void handleUseTemplate(tpl)}
-              />
-            ) : section === "brand" ? (
-              <BrandTab
-                brandList={brandList}
-                activeBrand={activeBrand}
-                activeSlug={activeBrandSlug}
-                fallback={brandFallback}
-                scenes={projectScenes.map((s) => s.profile)}
-                onSelectBrand={(slug) => setActiveBrandSlug(slug)}
               />
             ) : selectedProject ? (
               <StudioTab
