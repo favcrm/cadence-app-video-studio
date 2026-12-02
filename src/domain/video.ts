@@ -71,6 +71,13 @@ export function sceneModelLabel(
   return locale === "zh-TW" ? "預設影片模型" : "Default model (auto)";
 }
 
+export const MEDIA_ARTIFACT_REF_RE = /^(med_[A-Za-z0-9_-]{1,80})\.([0-9a-f]{64})$/;
+
+export function isMediaArtifactRef(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return MEDIA_ARTIFACT_REF_RE.test(value.trim());
+}
+
 export function isPlayableVideoRef(value: string | null | undefined): boolean {
   if (!value) return false;
   const trimmed = value.trim();
