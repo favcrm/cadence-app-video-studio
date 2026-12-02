@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
+  isMediaArtifactRef,
   isPlayableVideoRef,
   sceneModelLabel,
   sceneSourceLabel,
 } from "../../src/domain/video.ts";
+import { createMediaArtifactResolver } from "../../src/features/video/mediaArtifact.ts";
 import {
   advancePlayhead,
   computeTimelineState,
@@ -48,5 +52,49 @@ describe("video-studio playback timeline and model labels", () => {
     ).toBe("bytedance/seedance-2-5");
     expect(isPlayableVideoRef("https://cdn.example.test/clip.mp4")).toBe(true);
     expect(isPlayableVideoRef("med_12345")).toBe(false);
+    expect(isMediaArtifactRef(`med_clip_1.${"a".repeat(64)}`)).toBe(true);
+    expect(isMediaArtifactRef("med_12345")).toBe(false);
+  });
+
+  test("createMediaArtifactResolver caches, deduplicates in-flight fetches, and ignores invalid payloads", async () => {
+    const validRef = `med_c277bb17.${"7".repeat(64)}`;
+    let calls = 0;
+    const savedCreate = URL.createObjectURL;
+    const savedRevoke = URL.revokeObjectURL;
+    let nextId = 0;
+    const revoked = [];
+    URL.createObjectURL = () => `blob:test-${++nextId}`;
+    URL.revokeObjectURL = (url) => revoked.push(url);
+    try {
+      const resolver = createMediaArtifactResolver(async (ref) => {
+        calls += 1;
+        if (ref !== validRef) return null;
+        return { bytes: new Uint8Array([1, 2, 3, 4]).buffer, mime_type: "video/mp4" };
+      });
+      const [u1, u2] = await Promise.all([resolver.resolve(validRef), resolver.resolve(validRef)]);
+      expect(calls).toBe(1);
+      expect(u1).toBe("blob:test-1");
+      expect(u2).toBe("blob:test-1");
+      expect(await resolver.resolve(validRef)).toBe("blob:test-1");
+      expect(calls).toBe(1);
+      expect(await resolver.resolve("not-a-ref")).toBeNull();
+      resolver.revokeAll();
+      expect(revoked).toEqual(["blob:test-1"]);
+      expect(resolver.peek(validRef)).toBeUndefined();
+    } finally {
+      URL.createObjectURL = savedCreate;
+      URL.revokeObjectURL = savedRevoke;
+    }
+  });
+
+  test("clip-generator skill avoids loop-guard polling and uses direct app_call + video_model", () => {
+    const skill = readFileSync(
+      resolve(import.meta.dirname, "../../app/skills/clip-generator/SKILL.md"),
+      "utf8",
+    );
+    expect(skill).toContain("at most 1–2 times");
+    expect(skill).toContain("direct `app_call`");
+    expect(skill).toContain("video_model");
+    expect(skill).toContain('job_state: "rendering"');
   });
 });

@@ -2,6 +2,7 @@ import { Button } from "@cadence/screen-ui";
 import { useEffect, useRef, type CSSProperties } from "react";
 import {
   fmtDeciseconds,
+  isMediaArtifactRef,
   isPlayableVideoRef,
   sceneModelLabel,
   type CaptionPos,
@@ -10,6 +11,7 @@ import {
   type VideoSceneProfile,
 } from "../../domain/video";
 import { useLocale } from "./locale";
+import { useMediaArtifactUrl } from "./mediaArtifact";
 
 interface SceneStageProps {
   aspect: VideoAspect;
@@ -80,11 +82,15 @@ export function SceneArtwork({
 }) {
   const { locale } = useLocale();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const videoSrc = isPlayableVideoRef(scene.asset_wiki_path)
+  const directVideoSrc = isPlayableVideoRef(scene.asset_wiki_path)
     ? scene.asset_wiki_path!
     : isPlayableVideoRef(scene.media_ref)
       ? scene.media_ref!
       : null;
+  const artifactBlobUrl = useMediaArtifactUrl(
+    directVideoSrc === null && isMediaArtifactRef(scene.media_ref) ? scene.media_ref : null,
+  );
+  const videoSrc = directVideoSrc ?? artifactBlobUrl;
 
   useEffect(() => {
     const el = videoRef.current;
