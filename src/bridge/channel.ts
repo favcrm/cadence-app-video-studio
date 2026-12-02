@@ -95,7 +95,6 @@ class Channel {
 export const channel = new Channel();
 
 export function admitted(verb: string, actions: readonly string[]): boolean {
-  if (verb === "screen.route.patch") return true;
   return OPERATIONS.includes(verb) && actions.includes(verb);
 }
 
