@@ -64,6 +64,9 @@ export interface CallArgs {
     segment_id?: string | null;
     replace?: boolean;
   };
+  "media.artifact.read": {
+    media_ref: string;
+  };
 }
 
 export const CALL_FIELDS: Record<keyof CallArgs, readonly string[]> = {
@@ -75,6 +78,7 @@ export const CALL_FIELDS: Record<keyof CallArgs, readonly string[]> = {
   "brands.list": [],
   "brands.show": ["slug"],
   "screen.route.patch": ["section", "view", "record_id", "segment_id", "replace"],
+  "media.artifact.read": ["media_ref"],
 };
 
 export const OPERATIONS = Object.keys(CALL_FIELDS);

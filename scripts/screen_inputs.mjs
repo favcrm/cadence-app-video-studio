@@ -73,12 +73,12 @@ export function operationInventory() {
     service.indexOf("export const CALL_FIELDS"),
     service.indexOf("export const OPERATIONS"),
   );
-  const operations = [...table.matchAll(/"((?:records|brands)\.[a-z]+|screen\.route\.patch)":/g)].map(
-    (m) => m[1],
-  );
-  if (operations.length !== 8 || new Set(operations).size !== operations.length) {
+  const operations = [
+    ...table.matchAll(/"((?:records|brands)\.[a-z]+|screen\.route\.patch|media\.artifact\.read)":/g),
+  ].map((m) => m[1]);
+  if (operations.length !== 9 || new Set(operations).size !== operations.length) {
     throw new Error(
-      "Closed operation inventory must contain 8 distinct records.*, brands.*, and screen.route.patch operations",
+      "Closed operation inventory must contain 9 distinct records.*, brands.*, screen.route.patch, and media.artifact.read operations",
     );
   }
   return operations;

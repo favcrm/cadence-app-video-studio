@@ -1,7 +1,7 @@
 ---
 app: video-studio
 title: Video Studio
-version: '0.2.2'
+version: '0.2.3'
 summary: Storyboard and scene video studio for AI Reels, brand-safe captions, animated playback, default-model AI clip insertion, and R2 media pointers.
 needs:
   connections: []
@@ -33,6 +33,9 @@ listing:
       tagline: 以分鏡與品牌規範生成及剪輯短片，支援畫布即時預覽與微調
       summary: 將提示詞、HyperFrames 動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
   changes:
+    - version: '0.2.3'
+      notes:
+        - Declare media.artifact.read so generated video clips stream directly into the preview player
     - version: '0.2.2'
       notes:
         - Guide clip generation to record video model, limit status polling, and prefer direct app calls
@@ -50,12 +53,6 @@ listing:
       notes:
         - Declare screen.route.patch in screens.json so tab switching and post-create navigation succeed without 403 refusal
         - Allow Templates and Brand tabs to render when the workspace has zero projects
-    - version: '0.1.0'
-      notes:
-        - Launch Video Studio v0.1.0 storyboard workbench with app-storage/v1 schema and Chat Canvas views
-        - Wire shared Workspace Brand Kit reads (brands.list / brands.show) matching Social Content ACLs
-        - Bundle four specialist skills for Agent Chat UI, Workspace MCP, and CLI discovery
-      keeps: Initial release
 ---
 
 # Video Studio

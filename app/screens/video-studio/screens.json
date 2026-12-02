@@ -16,8 +16,8 @@
     {
       "name": "client.js",
       "media_type": "text/javascript",
-      "size": 128491,
-      "sha256": "sha256:9640a09b05f1c7d960d5aff873bca9c700b8ba844046149b8be8f0356829e18a"
+      "size": 128527,
+      "sha256": "sha256:e7c701bf1270122acbe670d72b34da5a008896416db3d90f50b72943a1aad071"
     },
     {
       "name": "video-studio.css",
@@ -27,7 +27,7 @@
     }
   ],
   "provenance": {
-    "source_digest": "sha256:b77bfbfb6aa64a6fb536f6fbd6d5c5d7f3351a07b54bd1c568960503e6879fa0",
+    "source_digest": "sha256:23299e2c715c0d72e7612acafbb6f58bdcba90d4e40367ef98951f0e29764939",
     "sdk_digest": "sha256:fd65c974511e63b3996e9fa7e438fb4e39df5f508d11636116ef150fcc123e35",
     "toolchain_digest": "sha256:e21cfc8222db408abe6ba5a482520639d9cf4b96481c19aff4b4246af8a65e42"
   },
@@ -44,7 +44,8 @@
     "records.batch",
     "brands.list",
     "brands.show",
-    "screen.route.patch"
+    "screen.route.patch",
+    "media.artifact.read"
   ],
   "navigation": {
     "section_query": "video",

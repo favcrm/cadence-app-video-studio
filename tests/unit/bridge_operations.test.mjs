@@ -15,10 +15,11 @@ describe("video-studio bridge operation admission", () => {
       "brands.list",
       "brands.show",
       "screen.route.patch",
+      "media.artifact.read",
     ]);
   });
 
-  test("screen.route.patch uses closed host fields without params", () => {
+  test("screen.route.patch and media.artifact.read use closed host fields", () => {
     expect(CALL_FIELDS["screen.route.patch"]).toEqual([
       "section",
       "view",
@@ -26,11 +27,14 @@ describe("video-studio bridge operation admission", () => {
       "segment_id",
       "replace",
     ]);
+    expect(CALL_FIELDS["media.artifact.read"]).toEqual(["media_ref"]);
   });
 
-  test("admitted checks host-granted actions honestly including screen.route.patch", () => {
+  test("admitted checks host-granted actions honestly including screen.route.patch and media.artifact.read", () => {
     expect(admitted("screen.route.patch", ["records.list", "screen.route.patch"])).toBe(true);
     expect(admitted("screen.route.patch", ["records.list"])).toBe(false);
+    expect(admitted("media.artifact.read", ["records.list", "media.artifact.read"])).toBe(true);
+    expect(admitted("media.artifact.read", ["records.list"])).toBe(false);
     expect(admitted("brands.list", ["brands.list", "brands.show"])).toBe(true);
     expect(admitted("records.batch", [])).toBe(false);
   });
