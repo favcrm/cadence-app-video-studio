@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import {
   fmtCostMicros,
   fmtDeciseconds,
-  projectTotalDs,
   resolutionForAspect,
+  sceneSourceLabel,
   type CaptionPos,
   type CaptionStyle,
   type SceneMotion,
@@ -17,18 +17,26 @@ import {
   type VideoSceneProfile,
 } from "../../domain/video";
 import { useLocale } from "./locale";
+import { usePlaybackClock } from "./playback";
 import { SceneStage } from "./SceneStage";
 
 interface StudioTabProps {
   project: StoredRecord<VideoProjectProfile>;
+  allProjects: StoredRecord<VideoProjectProfile>[];
   scenes: StoredRecord<VideoSceneProfile>[];
   renders: StoredRecord<VideoRenderProfile>[];
   brandAccent: string;
   readOnly: boolean;
   saving: boolean;
+  onSelectProject: (projectKey: string) => void;
+  onOpenBrand: () => void;
+  onRefresh: () => void;
+  onNewVideo: () => void;
   onSaveProject: (project: StoredRecord<VideoProjectProfile>, patch: Partial<VideoProjectProfile>) => Promise<void>;
   onSaveScene: (scene: StoredRecord<VideoSceneProfile>, patch: Partial<VideoSceneProfile>) => Promise<void>;
   onAddScene: (projectKey: string, nextOrder: number) => Promise<void>;
+  onDuplicateScene: (scene: StoredRecord<VideoSceneProfile>, nextOrder: number) => Promise<void>;
+  onArchiveScene: (scene: StoredRecord<VideoSceneProfile>) => Promise<void>;
   onSwapScenes: (a: StoredRecord<VideoSceneProfile>, b: StoredRecord<VideoSceneProfile>) => Promise<void>;
 }
 
@@ -36,27 +44,33 @@ type InspTab = "scene" | "captions" | "audio" | "render";
 
 export function StudioTab({
   project,
+  allProjects,
   scenes,
   renders,
   brandAccent,
   readOnly,
   saving,
+  onSelectProject,
+  onOpenBrand,
+  onRefresh,
+  onNewVideo,
   onSaveProject,
   onSaveScene,
   onAddScene,
+  onDuplicateScene,
+  onArchiveScene,
   onSwapScenes,
 }: StudioTabProps) {
-  const { t } = useLocale();
-  const [sceneIdx, setSceneIdx] = useState(0);
+  const { locale, t } = useLocale();
+  const clock = usePlaybackClock(scenes, { keyboardShortcuts: true });
   const [inspTab, setInspTab] = useState<InspTab>("scene");
   const [safeZone, setSafeZone] = useState(true);
-  const [playing, setPlaying] = useState(false);
-  const [playheadDs, setPlayheadDs] = useState(0);
 
-  const activeScene = scenes[sceneIdx] ?? scenes[0] ?? null;
+  const activeScene = scenes[clock.sceneIdx] ?? scenes[0] ?? null;
 
   const [title, setTitle] = useState(project.profile.title);
   const [source, setSource] = useState<SceneSource>(activeScene?.profile.source ?? "HyperFrames");
+  const [videoModel, setVideoModel] = useState(activeScene?.profile.video_model ?? "");
   const [prompt, setPrompt] = useState(activeScene?.profile.prompt ?? "");
   const [hook, setHook] = useState(activeScene?.profile.hook ?? "");
   const [caption, setCaption] = useState(activeScene?.profile.caption ?? "");
@@ -79,11 +93,13 @@ export function StudioTab({
     setVoiceScript(project.profile.audio_json.voice_script);
     setBgmTrack(project.profile.audio_json.bgm_track);
     setAutoDuck(project.profile.audio_json.auto_duck);
+    clock.selectScene(0);
   }, [project.id, project.revision]);
 
   useEffect(() => {
     if (!activeScene) return;
     setSource(activeScene.profile.source);
+    setVideoModel(activeScene.profile.video_model ?? "");
     setPrompt(activeScene.profile.prompt);
     setHook(activeScene.profile.hook);
     setCaption(activeScene.profile.caption);
@@ -92,36 +108,11 @@ export function StudioTab({
     setTransition(activeScene.profile.transition);
   }, [activeScene?.id, activeScene?.revision]);
 
-  const totalDs = projectTotalDs(scenes.map((s) => s.profile));
-
-  useEffect(() => {
-    if (!playing || scenes.length === 0) return;
-    const timer = setInterval(() => {
-      setPlayheadDs((prev) => {
-        const next = prev + 2;
-        if (next >= totalDs) {
-          setPlaying(false);
-          setSceneIdx(0);
-          return 0;
-        }
-        let acc = 0;
-        for (let i = 0; i < scenes.length; i++) {
-          acc += scenes[i].profile.duration_ds;
-          if (next <= acc) {
-            setSceneIdx(i);
-            break;
-          }
-        }
-        return next;
-      });
-    }, 200);
-    return () => clearInterval(timer);
-  }, [playing, scenes, totalDs]);
-
   const liveScene = activeScene
     ? {
         ...activeScene.profile,
         source,
+        video_model: videoModel.trim() || null,
         prompt,
         hook,
         caption,
@@ -130,6 +121,9 @@ export function StudioTab({
         transition,
       }
     : null;
+
+  const activeProjects = allProjects.filter((p) => p.profile.archived !== true);
+  const playheadPct = clock.totalMs > 0 ? Math.min(100, (clock.playheadMs / clock.totalMs) * 100) : 0;
 
   return (
     <div className="vs-studio">
@@ -151,10 +145,37 @@ export function StudioTab({
           <span className="vs-chip num">
             {project.profile.aspect} · {project.profile.resolution}
           </span>
-          <span className="vs-chip">{project.profile.engine}</span>
           <span className="vs-chip num">
             {fmtCostMicros(project.profile.est_cost_micros)} · {scenes.length}
           </span>
+        </div>
+
+        <div className="vs-row">
+          {activeProjects.length > 1 && (
+            <div className="vs-proj-switch">
+              <Select
+                id="vs-project-switcher"
+                value={project.profile.project_key}
+                onChange={onSelectProject}
+                options={activeProjects.map((p) => ({
+                  value: p.profile.project_key,
+                  label: p.profile.title,
+                }))}
+              />
+            </div>
+          )}
+          <button type="button" className="vs-brand-pill" onClick={onOpenBrand}>
+            <span className="vs-dot" style={{ background: brandAccent }} />
+            <span>{t("brandChip", { slug: project.profile.brand_slug })}</span>
+          </button>
+          <Button size="sm" variant="secondary" onClick={onRefresh}>
+            {t("refresh")}
+          </Button>
+          {!readOnly && (
+            <Button size="sm" variant="primary" onClick={onNewVideo}>
+              + {t("newVideo")}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -162,11 +183,15 @@ export function StudioTab({
         <SceneStage
           aspect={project.profile.aspect}
           scene={liveScene}
-          sceneIndex={sceneIdx}
+          sceneIndex={clock.sceneIdx}
           totalScenes={scenes.length}
-          totalDs={totalDs}
-          playheadDs={playheadDs}
-          playing={playing}
+          totalDs={clock.totalDs}
+          playheadDs={clock.playheadDs}
+          playheadMs={clock.playheadMs}
+          totalMs={clock.totalMs}
+          sceneElapsedMs={clock.sceneElapsedMs}
+          sceneProgress={clock.sceneProgress}
+          playing={clock.playing}
           safeZone={safeZone}
           captionStyle={captionStyle}
           captionPos={captionPos}
@@ -184,9 +209,10 @@ export function StudioTab({
                 }
           }
           onToggleSafeZone={() => setSafeZone((v) => !v)}
-          onTogglePlay={() => setPlaying((p) => !p)}
-          onPrevScene={() => setSceneIdx((i) => Math.max(0, i - 1))}
-          onNextScene={() => setSceneIdx((i) => Math.min(scenes.length - 1, i + 1))}
+          onTogglePlay={clock.togglePlay}
+          onSeekMs={clock.seekMs}
+          onPrevScene={() => clock.selectScene(clock.sceneIdx - 1)}
+          onNextScene={() => clock.selectScene(clock.sceneIdx + 1)}
         />
 
         <aside className="vs-inspector">
@@ -220,6 +246,7 @@ export function StudioTab({
                   e.preventDefault();
                   void onSaveScene(activeScene, {
                     source,
+                    video_model: source === "Seedance 2.5" ? videoModel.trim() || null : null,
                     prompt,
                     duration_ds: durationDs,
                     motion,
@@ -239,11 +266,26 @@ export function StudioTab({
                         disabled={readOnly}
                         onClick={() => setSource(src)}
                       >
-                        {src.split(" ")[0]}
+                        {sceneSourceLabel(src, locale)}
                       </button>
                     ))}
                   </div>
                 </div>
+                {source === "Seedance 2.5" && (
+                  <Field label={t("videoModelLabel")} disabled={readOnly}>
+                    {(props) => (
+                      <input
+                        {...props}
+                        type="text"
+                        className="field"
+                        maxLength={80}
+                        value={videoModel}
+                        placeholder={t("videoModelPlaceholder")}
+                        onChange={(e) => setVideoModel(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
                 <Field label={t("scenePrompt")} disabled={readOnly}>
                   {(props) => (
                     <textarea
@@ -255,6 +297,14 @@ export function StudioTab({
                     />
                   )}
                 </Field>
+                <div className="vs-clip-status">
+                  <span className="vs-field-lbl">{t("attachedMediaRef")}</span>
+                  <div className="vs-muted num">
+                    {activeScene.profile.media_ref || activeScene.profile.asset_wiki_path
+                      ? (activeScene.profile.media_ref ?? activeScene.profile.asset_wiki_path)
+                      : t("noMediaAttached")}
+                  </div>
+                </div>
                 <Field label={`${t("durationLabel")}: ${(durationDs / 10).toFixed(1)}s`} disabled={readOnly}>
                   {(props) => (
                     <input
@@ -370,7 +420,7 @@ export function StudioTab({
                       options={[
                         { value: "safe", label: "IG Reels safe" },
                         { value: "lower", label: "Lower third" },
-                        { value: "center", label: "Center" },
+                        { value: "center", label: "Center hook" },
                       ]}
                     />
                   )}
@@ -409,7 +459,8 @@ export function StudioTab({
                       options={[
                         { value: "Cantonese Warm (zh-HK)", label: "Cantonese Warm (zh-HK)" },
                         { value: "English Crisp (en)", label: "English Crisp (en)" },
-                        { value: "None (Music only)", label: "None (Music only)" },
+                        { value: "Mandarin Studio (zh)", label: "Mandarin Studio (zh)" },
+                        { value: "No voiceover", label: "No voiceover" },
                       ]}
                     />
                   )}
@@ -434,8 +485,9 @@ export function StudioTab({
                       onChange={setBgmTrack}
                       options={[
                         { value: "Lo-Fi Espresso Groove (92 BPM)", label: "Lo-Fi Espresso Groove (92 BPM)" },
-                        { value: "Morning Acoustic Breeze", label: "Morning Acoustic Breeze" },
                         { value: "Minimal Ambient Pulse", label: "Minimal Ambient Pulse" },
+                        { value: "Upbeat Retail Pop (118 BPM)", label: "Upbeat Retail Pop (118 BPM)" },
+                        { value: "None", label: "None" },
                       ]}
                     />
                   )}
@@ -485,19 +537,19 @@ export function StudioTab({
       <section className="vs-timeline">
         <div className="vs-timeline-head">
           <span className="vs-chip num">
-            {scenes.length} · {fmtDeciseconds(totalDs)}
+            {fmtDeciseconds(clock.playheadDs)} / {fmtDeciseconds(clock.totalDs)} · {scenes.length}
           </span>
           {!readOnly && (
             <div className="vs-row">
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={saving || sceneIdx === 0}
+                disabled={saving || clock.sceneIdx === 0}
                 onClick={() => {
-                  const a = scenes[sceneIdx];
-                  const b = scenes[sceneIdx - 1];
+                  const a = scenes[clock.sceneIdx];
+                  const b = scenes[clock.sceneIdx - 1];
                   if (a && b) {
-                    setSceneIdx(sceneIdx - 1);
+                    clock.selectScene(clock.sceneIdx - 1);
                     void onSwapScenes(a, b);
                   }
                 }}
@@ -507,18 +559,41 @@ export function StudioTab({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={saving || sceneIdx >= scenes.length - 1}
+                disabled={saving || clock.sceneIdx >= scenes.length - 1}
                 onClick={() => {
-                  const a = scenes[sceneIdx];
-                  const b = scenes[sceneIdx + 1];
+                  const a = scenes[clock.sceneIdx];
+                  const b = scenes[clock.sceneIdx + 1];
                   if (a && b) {
-                    setSceneIdx(sceneIdx + 1);
+                    clock.selectScene(clock.sceneIdx + 1);
                     void onSwapScenes(a, b);
                   }
                 }}
               >
                 {t("moveRight")}
               </Button>
+              {activeScene && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={saving}
+                  onClick={() => void onDuplicateScene(activeScene, scenes.length + 1)}
+                >
+                  {t("duplicateScene")}
+                </Button>
+              )}
+              {activeScene && scenes.length > 1 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={saving}
+                  onClick={() => {
+                    clock.selectScene(Math.max(0, clock.sceneIdx - 1));
+                    void onArchiveScene(activeScene);
+                  }}
+                >
+                  {t("deleteScene")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="primary"
@@ -530,22 +605,25 @@ export function StudioTab({
             </div>
           )}
         </div>
-        <div className="vs-track-lane">
-          {scenes.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`vs-scene-block ${idx === sceneIdx ? "is-selected" : ""}`}
-              style={{ flex: `${Math.max(15, s.profile.duration_ds)} 0 0` }}
-              onClick={() => setSceneIdx(idx)}
-            >
-              <div className="vs-block-title">{s.profile.title}</div>
-              <div className="vs-block-meta num">
-                <span>{s.profile.source}</span>
-                <span>{(s.profile.duration_ds / 10).toFixed(1)}s</span>
-              </div>
-            </button>
-          ))}
+        <div className="vs-track-wrap">
+          <div className="vs-playhead-needle" style={{ left: `${playheadPct.toFixed(2)}%` }} aria-hidden="true" />
+          <div className="vs-track-lane">
+            {scenes.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`vs-scene-block ${idx === clock.sceneIdx ? "is-selected" : ""}`}
+                style={{ flex: `${Math.max(15, s.profile.duration_ds)} 0 0` }}
+                onClick={() => clock.selectScene(idx)}
+              >
+                <div className="vs-block-title">{s.profile.title}</div>
+                <div className="vs-block-meta num">
+                  <span>{sceneSourceLabel(s.profile.source, locale)}</span>
+                  <span>{(s.profile.duration_ds / 10).toFixed(1)}s</span>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
     </div>

@@ -11,12 +11,15 @@ describe("video-studio app-storage/v1 descriptor", () => {
     expect(descriptor.contract).toBe("app-storage/v1");
     expect(descriptor.app).toBe("video-studio");
     expect(descriptor.default_table).toBe("video_projects");
-    expect(descriptor.migrations).toHaveLength(1);
+    expect(descriptor.schema_version).toBe(2);
+    expect(descriptor.compatible_schema_versions).toEqual([1, 2]);
+    expect(descriptor.migrations).toHaveLength(2);
 
-    const mig = descriptor.migrations[0];
-    const migBytes = readFileSync(resolve(root, "app", mig.path));
-    const expectedSha = `sha256:${createHash("sha256").update(migBytes).digest("hex")}`;
-    expect(mig.sha256).toBe(expectedSha);
+    for (const mig of descriptor.migrations) {
+      const migBytes = readFileSync(resolve(root, "app", mig.path));
+      const expectedSha = `sha256:${createHash("sha256").update(migBytes).digest("hex")}`;
+      expect(mig.sha256).toBe(expectedSha);
+    }
 
     expect(descriptor.tables.video_projects.read_role).toBe("owner");
     expect(descriptor.tables.video_scenes.references[0]).toEqual({

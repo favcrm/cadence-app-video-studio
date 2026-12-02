@@ -50,10 +50,11 @@ export async function loadWorkspaceData(scope: DisplayScope): Promise<VideoWorks
     listTable<VideoRenderProfile>(scope, "video_renders"),
     listTable<AuditEventProfile>(scope, "audit_events"),
   ]);
-  scenes.sort((a, b) => a.profile.sort_order - b.profile.sort_order);
+  const activeScenes = scenes.filter((s) => s.profile.archived !== true);
+  activeScenes.sort((a, b) => a.profile.sort_order - b.profile.sort_order);
   return {
     projects,
-    scenes,
+    scenes: activeScenes,
     renders,
     auditEvents: [...auditEvents].reverse(),
   };
@@ -235,26 +236,30 @@ export async function addSceneToProject(
   scope: DisplayScope,
   projectKey: string,
   nextOrder: number,
-): Promise<void> {
-  const suffix = Date.now().toString(36).slice(-6);
+  seed?: Partial<VideoSceneProfile>,
+): Promise<string> {
+  const suffix = `${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 4)}`;
   const sceneKey = `scn_${suffix}`;
   const profile: VideoSceneProfile = {
     scene_key: sceneKey,
     project_key: projectKey,
     sort_order: nextOrder,
-    title: `Scene ${nextOrder} · Clip`,
-    source: "Seedance 2.5",
-    prompt: "Close-up product lifestyle shot matching workspace Brand Kit palette.",
-    hook: `SCENE ${nextOrder}`,
-    caption: "立即了解更多 · 門市限定",
-    duration_ds: 40,
-    motion: "zoom",
-    transition: "Crossfade 0.3s",
-    art_kind: "pour",
+    title: seed?.title ?? `Scene ${nextOrder} · Clip`,
+    source: seed?.source ?? "Seedance 2.5",
+    prompt: seed?.prompt ?? "Close-up product lifestyle shot matching workspace Brand Kit palette.",
+    hook: seed?.hook ?? `SCENE ${nextOrder}`,
+    caption: seed?.caption ?? "立即了解更多 · 門市限定",
+    duration_ds: seed?.duration_ds ?? 40,
+    motion: seed?.motion ?? "zoom",
+    transition: seed?.transition ?? "Crossfade 0.3s",
+    art_kind: seed?.art_kind ?? "pour",
     job_id: `job_${suffix}`,
     job_state: "ready",
     asset_wiki_path: null,
     asset_sha256: null,
+    video_model: seed?.video_model ?? null,
+    media_ref: seed?.media_ref ?? null,
+    archived: false,
   };
   await clientFor(scope)("records.create", {
     table: "video_scenes",
@@ -262,6 +267,42 @@ export async function addSceneToProject(
     profile,
   });
   notifyWritten();
+  return sceneKey;
+}
+
+export async function duplicateSceneRecord(
+  scope: DisplayScope,
+  source: StoredRecord<VideoSceneProfile>,
+  nextOrder: number,
+): Promise<string> {
+  return addSceneToProject(scope, source.profile.project_key, nextOrder, {
+    title: `${source.profile.title} (Copy)`,
+    source: source.profile.source,
+    prompt: source.profile.prompt,
+    hook: source.profile.hook,
+    caption: source.profile.caption,
+    duration_ds: source.profile.duration_ds,
+    motion: source.profile.motion,
+    transition: source.profile.transition,
+    art_kind: source.profile.art_kind,
+    video_model: source.profile.video_model ?? null,
+    media_ref: source.profile.media_ref ?? null,
+  });
+}
+
+export async function archiveSceneRecord(
+  scope: DisplayScope,
+  record: StoredRecord<VideoSceneProfile>,
+): Promise<void> {
+  await updateSceneRecord(scope, record, { archived: true });
+}
+
+export async function setProjectArchived(
+  scope: DisplayScope,
+  record: StoredRecord<VideoProjectProfile>,
+  archived: boolean,
+): Promise<void> {
+  await updateProjectRecord(scope, record, { archived });
 }
 
 export async function swapSceneOrder(

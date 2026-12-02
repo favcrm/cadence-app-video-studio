@@ -1,8 +1,8 @@
 import { Button, Field, Notice } from "@cadence/screen-ui";
 import { useEffect, useState } from "react";
 import type { StoredRecord, VideoProjectProfile, VideoSceneProfile } from "../../domain/video";
-import { projectTotalDs } from "../../domain/video";
 import { useLocale } from "./locale";
+import { usePlaybackClock } from "./playback";
 import { SceneStage } from "./SceneStage";
 
 interface CanvasCompactViewProps {
@@ -12,7 +12,7 @@ interface CanvasCompactViewProps {
   readOnly: boolean;
   saving: boolean;
   onSaveScene: (scene: StoredRecord<VideoSceneProfile>, patch: Partial<VideoSceneProfile>) => Promise<void>;
-  onOpenFullStudio: () => void;
+  onOpenFullStudio?: () => void;
 }
 
 export function CanvasCompactView({
@@ -25,10 +25,8 @@ export function CanvasCompactView({
   onOpenFullStudio,
 }: CanvasCompactViewProps) {
   const { t } = useLocale();
-  const [sceneIdx, setSceneIdx] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [playheadDs, setPlayheadDs] = useState(0);
-  const activeScene = scenes[sceneIdx] ?? scenes[0] ?? null;
+  const clock = usePlaybackClock(scenes);
+  const activeScene = scenes[clock.sceneIdx] ?? scenes[0] ?? null;
 
   const [hook, setHook] = useState(activeScene?.profile.hook ?? "");
   const [caption, setCaption] = useState(activeScene?.profile.caption ?? "");
@@ -39,32 +37,6 @@ export function CanvasCompactView({
     setCaption(activeScene?.profile.caption ?? "");
     setDurationDs(activeScene?.profile.duration_ds ?? 40);
   }, [activeScene?.id, activeScene?.revision]);
-
-  const totalDs = projectTotalDs(scenes.map((s) => s.profile));
-
-  useEffect(() => {
-    if (!playing || scenes.length === 0) return;
-    const timer = setInterval(() => {
-      setPlayheadDs((prev) => {
-        const next = prev + 2;
-        if (next >= totalDs) {
-          setPlaying(false);
-          setSceneIdx(0);
-          return 0;
-        }
-        let acc = 0;
-        for (let i = 0; i < scenes.length; i++) {
-          acc += scenes[i].profile.duration_ds;
-          if (next <= acc) {
-            setSceneIdx(i);
-            break;
-          }
-        }
-        return next;
-      });
-    }, 200);
-    return () => clearInterval(timer);
-  }, [playing, scenes, totalDs]);
 
   const previewScene = activeScene
     ? { ...activeScene.profile, hook, caption, duration_ds: durationDs }
@@ -79,28 +51,35 @@ export function CanvasCompactView({
           </span>
           <h2 className="vs-canvas-title">{project.profile.title}</h2>
         </div>
-        <Button size="sm" variant="secondary" onClick={onOpenFullStudio}>
-          {t("openFullStudio")} →
-        </Button>
+        {onOpenFullStudio && (
+          <Button size="sm" variant="secondary" onClick={onOpenFullStudio}>
+            {t("openFullStudio")} →
+          </Button>
+        )}
       </div>
 
       <SceneStage
         aspect={project.profile.aspect}
         scene={previewScene}
-        sceneIndex={sceneIdx}
+        sceneIndex={clock.sceneIdx}
         totalScenes={scenes.length}
-        totalDs={totalDs}
-        playheadDs={playheadDs}
-        playing={playing}
+        totalDs={clock.totalDs}
+        playheadDs={clock.playheadDs}
+        playheadMs={clock.playheadMs}
+        totalMs={clock.totalMs}
+        sceneElapsedMs={clock.sceneElapsedMs}
+        sceneProgress={clock.sceneProgress}
+        playing={clock.playing}
         safeZone={true}
         captionStyle={project.profile.caption_style}
         captionPos={project.profile.caption_pos}
         brandSlug={project.profile.brand_slug}
         brandAccent={brandAccent}
         compact
-        onTogglePlay={() => setPlaying((p) => !p)}
-        onPrevScene={() => setSceneIdx((i) => Math.max(0, i - 1))}
-        onNextScene={() => setSceneIdx((i) => Math.min(scenes.length - 1, i + 1))}
+        onTogglePlay={clock.togglePlay}
+        onSeekMs={clock.seekMs}
+        onPrevScene={() => clock.selectScene(clock.sceneIdx - 1)}
+        onNextScene={() => clock.selectScene(clock.sceneIdx + 1)}
       />
 
       <div className="vs-scene-pills" role="tablist" aria-label="Scenes">
@@ -108,8 +87,8 @@ export function CanvasCompactView({
           <button
             key={s.id}
             type="button"
-            className={`vs-scene-pill ${idx === sceneIdx ? "is-active" : ""}`}
-            onClick={() => setSceneIdx(idx)}
+            className={`vs-scene-pill ${idx === clock.sceneIdx ? "is-active" : ""}`}
+            onClick={() => clock.selectScene(idx)}
           >
             <span>{s.profile.title}</span>
             <span className="num">{(s.profile.duration_ds / 10).toFixed(1)}s</span>

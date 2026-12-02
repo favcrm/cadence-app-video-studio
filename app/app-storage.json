@@ -2,14 +2,19 @@
   "contract": "app-storage/v1",
   "app": "video-studio",
   "record_kind": "video_project",
-  "schema_version": 1,
-  "compatible_schema_versions": [1],
+  "schema_version": 2,
+  "compatible_schema_versions": [1, 2],
   "default_table": "video_projects",
   "migrations": [
     {
       "version": 1,
       "path": "storage/001-initial.json",
       "sha256": "sha256:f688c6273462e990005d78ea766f894faab7a36438b7d3099579b3f404291db0"
+    },
+    {
+      "version": 2,
+      "path": "storage/002-agent-video-clips.json",
+      "sha256": "sha256:d962ccdcbc1d041a5cfbe11ba7eaa74af68514c81e48f37ab54275c48c8973ba"
     }
   ],
   "record_search_columns": ["project_key", "title", "brand_slug"],
