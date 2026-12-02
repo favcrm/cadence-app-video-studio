@@ -197,6 +197,13 @@
 .vs-stage-viewport.is-compact .vs-video-frame.ar-9-16 { height: 230px; }
 
 .vs-scene-canvas { position: relative; width: 100%; height: 100%; color: #f8fafc; overflow: hidden; }
+.vs-scene-canvas.is-playing .vs-art-layer,
+.vs-scene-canvas.is-playing .vs-art-card,
+.vs-scene-canvas.is-playing .vs-art-kinetic,
+.vs-scene-canvas.is-playing .vs-art-outro,
+.vs-scene-canvas.is-playing .vs-stage-video {
+  transition: transform 80ms linear;
+}
 .vs-art { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px 12px 58px; text-align: center; }
 .vs-art-kinetic, .vs-art-outro { display: grid; gap: 6px; justify-items: center; }
 .vs-art-kicker { font: 600 9.5px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
@@ -279,6 +286,7 @@
   pointer-events: none;
   z-index: 3;
   box-shadow: 0 0 8px rgb(96 165 250 / .55);
+  transition: left 60ms linear;
 }
 .vs-track-lane { display: flex; gap: 6px; padding: 10px 12px; overflow-x: auto; }
 .vs-scene-block {

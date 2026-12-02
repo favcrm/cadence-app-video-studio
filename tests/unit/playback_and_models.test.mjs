@@ -4,7 +4,11 @@ import {
   sceneModelLabel,
   sceneSourceLabel,
 } from "../../src/domain/video.ts";
-import { computeTimelineState, sceneStartMsAt } from "../../src/features/video/playback.ts";
+import {
+  advancePlayhead,
+  computeTimelineState,
+  sceneStartMsAt,
+} from "../../src/features/video/playback.ts";
 
 describe("video-studio playback timeline and model labels", () => {
   test("computeTimelineState maps continuous milliseconds to exact scene & progress", () => {
@@ -25,6 +29,11 @@ describe("video-studio playback timeline and model labels", () => {
     expect(mid2.sceneIdx).toBe(1);
     expect(mid2.sceneElapsedMs).toBe(1000);
     expect(mid2.sceneProgress).toBeCloseTo(0.2);
+
+    const step1 = advancePlayhead(0, 120, 8000);
+    expect(step1).toEqual({ nextMs: 120, finished: false });
+    const stepEnd = advancePlayhead(7950, 100, 8000);
+    expect(stepEnd).toEqual({ nextMs: 0, finished: true });
   });
 
   test("sceneSourceLabel and sceneModelLabel avoid hardcoded vendor coupling", () => {
