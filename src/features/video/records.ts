@@ -1,5 +1,6 @@
 import type { DisplayScope } from "../../bridge/scope";
 import { clientFor, notifyWritten } from "../../bridge/services";
+import type { StoryboardDraft } from "../../domain/storyboard";
 import {
   SYNTHETIC_BRANDS_FALLBACK,
   resolutionForAspect,
@@ -154,10 +155,14 @@ export async function createProject(
     title: string;
     brandSlug: string;
     aspect: VideoAspect;
-    template?: VideoTemplate;
+    content?: { kind: "template"; template: VideoTemplate } | { kind: "storyboard"; draft: StoryboardDraft };
   },
 ): Promise<string> {
-  const tpl = input.template;
+  const tpl = input.content?.kind === "template" ? input.content.template : undefined;
+  const storyboard = input.content?.kind === "storyboard" ? input.content.draft : undefined;
+  const scenes: readonly (StoryboardDraft["scenes"][number] &
+    Partial<Pick<VideoSceneProfile, "source" | "motion" | "transition" | "art_kind">>)[] =
+    storyboard?.scenes ?? tpl?.scenes ?? [];
   const suffix = crypto.randomUUID();
   const projectKey = `vid_${suffix}`;
   const projectProfile: VideoProjectProfile = {
@@ -183,21 +188,21 @@ export async function createProject(
   };
   const items = [
     { table: "video_projects", record_id: projectKey, profile: projectProfile },
-    ...(tpl?.scenes ?? []).map((s, idx) => {
+    ...scenes.map((s, idx) => {
       const sceneKey = `scn_${suffix}_${idx + 1}`;
       const profile: VideoSceneProfile = {
         scene_key: sceneKey,
         project_key: projectKey,
         sort_order: idx + 1,
         title: s.title,
-        source: s.source,
+        source: s.source ?? "HyperFrames", // Persisted enum for the provider-neutral Motion Card.
         prompt: s.prompt,
         hook: s.hook,
         caption: s.caption,
         duration_ds: s.duration_ds,
-        motion: s.motion,
-        transition: s.transition,
-        art_kind: s.art_kind,
+        motion: s.motion ?? "static",
+        transition: s.transition ?? "Cut",
+        art_kind: s.art_kind ?? "card",
         job_id: `job_${suffix}_${idx + 1}`,
         job_state: "ready",
         asset_wiki_path: null,
@@ -213,7 +218,7 @@ export async function createProject(
         project_key: projectKey,
         event_kind: "project_created",
         actor: "owner",
-        summary: tpl ? `Created ${projectProfile.title} from ${tpl.title}.` : `Created ${projectProfile.title}.`,
+        summary: tpl ? `Created ${projectProfile.title} from ${tpl.title}.` : storyboard ? `Imported storyboard for ${projectProfile.title}.` : `Created ${projectProfile.title}.`,
         recorded_at: new Date().toISOString().slice(0, 19) + "Z",
       } satisfies AuditEventProfile,
     },

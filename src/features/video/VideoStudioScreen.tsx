@@ -1,4 +1,5 @@
 import {
+  ApiError,
   Button,
   DrawerShell,
   EmptyState,
@@ -15,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { patchRoute } from "../../bridge/route";
 import { useCanvasReadOnly, useScope, useSurfaceRole } from "../../bridge/scope";
 import type { Section } from "../../bridge/services";
+import type { StoryboardDraft } from "../../domain/storyboard";
 import {
   SYNTHETIC_BRANDS_FALLBACK,
   type BrandBundle,
@@ -28,6 +30,7 @@ import {
 } from "../../domain/video";
 import { BrandTab } from "./BrandTab";
 import { CanvasCompactView } from "./CanvasCompactView";
+import { ImportStoryboardDrawer } from "./ImportStoryboardDrawer";
 import { LocaleContext, translate, type LocaleKey } from "./locale";
 import { ProjectsTab } from "./ProjectsTab";
 import {
@@ -77,6 +80,8 @@ export default function VideoStudioScreen() {
   const [brandFallback, setBrandFallback] = useState(false);
 
   const [newOpen, setNewOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importUncertain, setImportUncertain] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newAspect, setNewAspect] = useState<VideoAspect>("9:16");
 
@@ -88,6 +93,7 @@ export default function VideoStudioScreen() {
   const effectiveReadOnly =
     canvasReadOnly || routeParams.mode === "preview" || !scopeSnap?.actions.includes("records.update");
   const canCreate = !isCanvasView && !effectiveReadOnly && scopeSnap?.actions.includes("records.batch") === true;
+  const canImport = canCreate && surfaceRole !== "drawer" && !importUncertain;
 
   const reload = useCallback(async () => {
     if (!scopeSnap) return;
@@ -321,7 +327,7 @@ export default function VideoStudioScreen() {
         title: name,
         brandSlug: activeBrandSlug,
         aspect,
-        template,
+        content: template ? { kind: "template", template } : undefined,
       });
       setNewOpen(false);
       await reload();
@@ -331,6 +337,27 @@ export default function VideoStudioScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleImportStoryboard = async (draft: StoryboardDraft) => {
+    if (!scopeSnap || !canImport) throw new Error("Import unavailable");
+    let key: string;
+    try {
+      key = await createProject(scopeSnap.scope, {
+        title: draft.title,
+        brandSlug: activeBrandSlug,
+        aspect: draft.aspect,
+        content: { kind: "storyboard", draft },
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError) || (error.code !== "connection_lost" && error.code !== "uncertain")) throw error;
+      setImportUncertain(true);
+      setImportOpen(false);
+      return;
+    }
+    setImportOpen(false);
+    await reload();
+    await navigateSection("studio", key);
   };
 
   const brandAccent = activeBrandSlug === "atelier-lumen" ? "#2563eb" : "#b45309";
@@ -365,6 +392,11 @@ export default function VideoStudioScreen() {
                   <Button size="sm" variant="secondary" onClick={() => void reload()}>
                     {t("refresh")}
                   </Button>
+                  {section === "projects" && canImport && (dataset?.projects.length ?? 0) > 0 && (
+                    <Button size="sm" variant="secondary" disabled={saving} onClick={() => setImportOpen(true)}>
+                      {t("importStoryboard")}
+                    </Button>
+                  )}
                   {canCreate && (dataset?.projects.length ?? 0) > 0 && (
                     <Button size="sm" variant="primary" disabled={saving} onClick={openBlank}>
                       {t("newVideo")}
@@ -375,6 +407,7 @@ export default function VideoStudioScreen() {
             )}
 
             {error && <ErrorNotice onRetry={() => void reload()}>{error}</ErrorNotice>}
+            {importUncertain && <ErrorNotice>{t("storyboardSaveUncertain")}</ErrorNotice>}
             {notice && <Notice className="text-ok">{notice}</Notice>}
 
             {loading && !dataset ? (
@@ -426,6 +459,7 @@ export default function VideoStudioScreen() {
                 onArchiveProject={(p, arch) => void handleArchiveProject(p, arch)}
                 onNewBlank={canCreate ? openBlank : undefined}
                 onBrowseTemplates={canCreate ? () => void navigateSection("templates") : undefined}
+                onImportStoryboard={canImport ? () => setImportOpen(true) : undefined}
               />
             ) : !selectedProject ? (
               <EmptyState title={t(projectKey ? "projectUnavailable" : "chooseProject")} name="video_projects">
@@ -457,6 +491,10 @@ export default function VideoStudioScreen() {
                 onArchiveScene={handleArchiveScene}
                 onSwapScenes={handleSwapScenes}
               />
+            )}
+
+            {importOpen && canImport && !newOpen && (
+              <ImportStoryboardDrawer onClose={() => setImportOpen(false)} onCreate={handleImportStoryboard} />
             )}
 
             {newOpen && canCreate && (

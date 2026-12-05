@@ -25,6 +25,7 @@ interface ProjectsTabProps {
   onArchiveProject?: (project: ListedProject, archived: boolean) => void;
   onNewBlank?: () => void;
   onBrowseTemplates?: () => void;
+  onImportStoryboard?: () => void;
 }
 
 type ListedProject = StoredRecord<VideoProjectProfile>;
@@ -40,6 +41,7 @@ export function ProjectsTab({
   onArchiveProject,
   onNewBlank,
   onBrowseTemplates,
+  onImportStoryboard,
 }: ProjectsTabProps) {
   const { t } = useLocale();
   const [query, setQuery] = useState("");
@@ -69,6 +71,7 @@ export function ProjectsTab({
         <div className="vs-row vs-project-start">
           <Button variant="primary" disabled={saving} onClick={onBrowseTemplates}>{t("startFromTemplate")}</Button>
           <Button disabled={saving} onClick={onNewBlank}>{t("blankProject")}</Button>
+          {onImportStoryboard && <Button disabled={saving} onClick={onImportStoryboard}>{t("importStoryboard")}</Button>}
         </div>
       </EmptyState>
     );
