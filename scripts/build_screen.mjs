@@ -211,10 +211,10 @@ if (assets.reduce((n, a) => n + a.size, 0) > SCREEN_TOTAL_CAP) {
 
 const navigation = {
   section_query: "video",
-  default_section: "studio",
+  default_section: "projects",
   sections: [
-    { id: "studio", label: "Studio", i18n: { "zh-TW": { label: "製作室" } } },
     { id: "projects", label: "Projects", i18n: { "zh-TW": { label: "影片專案" } } },
+    { id: "studio", label: "Studio", i18n: { "zh-TW": { label: "製作室" } } },
     { id: "templates", label: "Templates", i18n: { "zh-TW": { label: "動態範本" } } },
     { id: "brand", label: "Brand", i18n: { "zh-TW": { label: "品牌設定" } } },
   ],

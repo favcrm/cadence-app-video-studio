@@ -1,27 +1,34 @@
 import { Button, EmptyState } from "@cadence/screen-ui";
-import { useState } from "react";
-import {
-  fmtDeciseconds,
-  projectTotalDs,
-  type StoredRecord,
-  type VideoProjectProfile,
-  type VideoSceneProfile,
-  type VideoStatus,
-} from "../../domain/video";
-import { useLocale } from "./locale";
-import { SceneArtwork } from "./SceneStage";
+import { useMemo, useState } from "react";
+import { fmtDeciseconds, type StoredRecord, type VideoProjectProfile, type VideoSceneProfile, type VideoStatus } from "../../domain/video";
+import { useLocale, type LocaleKey } from "./locale";
 
 type ProjectFilter = "all" | VideoStatus | "archived";
 
+const FILTERS: readonly [ProjectFilter, LocaleKey][] = [
+  ["all", "filterAll"],
+  ["ready", "filterReady"],
+  ["rendering", "filterRendering"],
+  ["draft", "filterDraft"],
+  ["archived", "filterArchived"],
+];
+const STATUS_LABEL = { ready: "filterReady", rendering: "filterRendering", draft: "filterDraft" } as const;
+
 interface ProjectsTabProps {
-  projects: StoredRecord<VideoProjectProfile>[];
+  projects: ListedProject[];
   scenes: StoredRecord<VideoSceneProfile>[];
   initialFilter?: ProjectFilter;
   readOnly?: boolean;
   saving?: boolean;
+  resumeProject?: ListedProject;
   onOpenProject: (projectKey: string) => void;
-  onArchiveProject?: (project: StoredRecord<VideoProjectProfile>, archived: boolean) => void;
+  onArchiveProject?: (project: ListedProject, archived: boolean) => void;
+  onNewBlank?: () => void;
+  onBrowseTemplates?: () => void;
+  onImportStoryboard?: () => void;
 }
+
+type ListedProject = StoredRecord<VideoProjectProfile>;
 
 export function ProjectsTab({
   projects,
@@ -29,35 +36,66 @@ export function ProjectsTab({
   initialFilter = "all",
   readOnly = false,
   saving = false,
+  resumeProject,
   onOpenProject,
   onArchiveProject,
+  onNewBlank,
+  onBrowseTemplates,
+  onImportStoryboard,
 }: ProjectsTabProps) {
   const { t } = useLocale();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<ProjectFilter>(initialFilter);
+  const [filter, setFilter] = useState(initialFilter);
+  const summaries = useMemo(() => {
+    const byProject = new Map<string, { first: VideoSceneProfile; duration: number; count: number }>();
+    for (const { profile } of scenes) {
+      const summary = byProject.get(profile.project_key);
+      const duration = Math.max(0, profile.duration_ds);
+      if (summary) {
+        summary.duration += duration;
+        summary.count += 1;
+      } else {
+        byProject.set(profile.project_key, { first: profile, duration, count: 1 });
+      }
+    }
+    return byProject;
+  }, [scenes]);
+
+  if (projects.length === 0) {
+    if (readOnly || !onNewBlank || !onBrowseTemplates) {
+      return <EmptyState title={t("emptyWorkspaceTitle")} name="video_projects" />;
+    }
+    return (
+      <EmptyState title={t("firstVideoTitle")} name="video_projects">
+        <p>{t("firstVideoBody")}</p>
+        <div className="vs-row vs-project-start">
+          <Button variant="primary" disabled={saving} onClick={onBrowseTemplates}>{t("startFromTemplate")}</Button>
+          <Button disabled={saving} onClick={onNewBlank}>{t("blankProject")}</Button>
+          {onImportStoryboard && <Button disabled={saving} onClick={onImportStoryboard}>{t("importStoryboard")}</Button>}
+        </div>
+      </EmptyState>
+    );
+  }
 
   const q = query.trim().toLowerCase();
-  const filtered = projects.filter((p) => {
-    const isArchived = p.profile.archived === true;
-    if (filter === "archived") {
-      if (!isArchived) return false;
-    } else {
-      if (isArchived) return false;
-      if (filter !== "all" && p.profile.status !== filter) return false;
-    }
-    if (
-      q &&
-      !p.profile.title.toLowerCase().includes(q) &&
-      !p.profile.brand_slug.toLowerCase().includes(q) &&
-      !p.profile.engine.toLowerCase().includes(q)
-    ) {
-      return false;
-    }
-    return true;
+  const filtered = projects.filter(({ profile }) => {
+    if (filter === "archived" ? profile.archived !== true : profile.archived === true) return false;
+    if (filter !== "archived" && filter !== "all" && profile.status !== filter) return false;
+    return !q || [profile.title, profile.brand_slug, profile.aspect].some((value) => value.toLowerCase().includes(q));
   });
+  const resume = filter === "all" && !q ? resumeProject : undefined;
 
   return (
     <div className="vs-stack">
+      {resume && (
+        <section className="vs-project-resume" aria-label={t("resumeProject")}>
+          <div>
+            <div className="vs-muted">{t("resumeProject")}</div>
+            <strong>{resume.profile.title}</strong>
+          </div>
+          <Button size="sm" onClick={() => onOpenProject(resume.profile.project_key)}>{t("continueEditing")}</Button>
+        </section>
+      )}
       <div className="vs-toolbar">
         <input
           type="search"
@@ -65,105 +103,67 @@ export function ProjectsTab({
           value={query}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchPlaceholder")}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="vs-seg" role="group" aria-label="Filter projects">
-          {(
-            [
-              ["all", t("filterAll")],
-              ["ready", t("filterReady")],
-              ["rendering", t("filterRendering")],
-              ["draft", t("filterDraft")],
-              ["archived", t("filterArchived")],
-            ] as [ProjectFilter, string][]
-          ).map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              className="vs-seg-btn"
-              aria-pressed={filter === k}
-              onClick={() => setFilter(k)}
-            >
-              {lbl}
+        <div className="vs-seg" role="group" aria-label={t("filterProjects")}>
+          {FILTERS.map(([status, label]) => (
+            <button key={status} type="button" className="vs-seg-btn" aria-pressed={filter === status} onClick={() => setFilter(status)}>
+              {t(label)}
             </button>
           ))}
         </div>
       </div>
-
       {filtered.length === 0 ? (
         <EmptyState title={t("noMatchProjects")} name="video_projects">
-          <div className="mt-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setQuery("");
-                setFilter("all");
-              }}
-            >
-              {t("clearFilters")}
-            </Button>
-          </div>
+          {(query || filter !== "all") && (
+            <Button size="sm" onClick={() => { setQuery(""); setFilter("all"); }}>{t("clearFilters")}</Button>
+          )}
         </EmptyState>
       ) : (
-        <div className="vs-cards-grid">
-          {filtered.map((p) => {
-            const pScenes = scenes.filter((s) => s.profile.project_key === p.profile.project_key);
-            const first = pScenes[0]?.profile;
-            const dur = projectTotalDs(pScenes.map((s) => s.profile));
-            const isArchived = p.profile.archived === true;
+        <ul className="vs-project-grid" aria-label={t("tabProjects")}>
+          {filtered.map((project) => {
+            const p = project.profile;
+            const summary = summaries.get(p.project_key);
+            const first = summary?.first;
+            const archived = p.archived === true;
             return (
-              <article key={p.id} className="vs-card">
+              <li key={project.id} className="vs-project-tile">
                 <button
                   type="button"
-                  className="vs-card-thumb"
-                  onClick={() => onOpenProject(p.profile.project_key)}
+                  className="vs-project-open"
+                  aria-label={t("openNamedProject", { title: p.title })}
+                  onClick={() => onOpenProject(p.project_key)}
                 >
-                  {first && (
-                    <SceneArtwork
-                      scene={first}
-                      brandSlug={p.profile.brand_slug}
-                      accent="#61afef"
-                      compact
-                    />
-                  )}
-                  <span className="vs-thumb-badge">
-                    {isArchived ? t("filterArchived") : p.profile.status}
-                  </span>
-                  <span className="vs-thumb-dur num">{fmtDeciseconds(dur)}</span>
-                </button>
-                <div className="vs-card-body">
-                  <div className="vs-card-title">{p.profile.title}</div>
-                  <div className="vs-card-meta num">
-                    <span>
-                      {p.profile.brand_slug} · {p.profile.aspect}
+                  <span className="vs-project-cover" aria-hidden="true">
+                    <span className="vs-project-frame" data-aspect={p.aspect} data-art={first?.art_kind}>
+                      {first && <span className="vs-project-cover-copy">{first.hook || first.title}</span>}
                     </span>
-                    <span>{pScenes.length} scenes</span>
-                  </div>
-                  <div className="vs-card-foot">
-                    {!readOnly && onArchiveProject && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={saving}
-                        onClick={() => onArchiveProject(p, !isArchived)}
-                      >
-                        {isArchived ? t("restoreProject") : t("archiveProject")}
-                      </Button>
-                    )}
+                  </span>
+                  <span className="vs-project-summary">
+                    <strong>{p.title}</strong>
+                    <span className="vs-muted num">
+                      {p.aspect} · {summary ? fmtDeciseconds(summary.duration) : t("noScenesYet")}
+                    </span>
+                    <span className="vs-project-status">{t(archived ? "filterArchived" : STATUS_LABEL[p.status])}</span>
+                  </span>
+                </button>
+                {!readOnly && onArchiveProject && (
+                  <div className="vs-project-actions">
                     <Button
                       size="sm"
-                      variant="primary"
-                      onClick={() => onOpenProject(p.profile.project_key)}
+                      variant="ghost"
+                      disabled={saving}
+                      aria-label={t(archived ? "restoreNamedProject" : "archiveNamedProject", { title: p.title })}
+                      onClick={() => onArchiveProject(project, !archived)}
                     >
-                      {t("openInStudio")}
+                      {t(archived ? "restoreProject" : "archiveProject")}
                     </Button>
                   </div>
-                </div>
-              </article>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

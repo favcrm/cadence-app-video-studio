@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
-import { resolve, join } from "node:path";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseStoryboard } from "../src/domain/storyboard.ts";
 import { STARTER_SEED } from "../src/domain/video.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -25,6 +27,13 @@ const recordsPath = flagValue(
   join(defaultHost, "apps/api/src/tenant-board/app-records.ts"),
 );
 
+const hostApiSrc = dirname(admissionPath);
+const { runAppCall, runAppSkill } = await import(pathToFileURL(join(hostApiSrc, "tenant-board/app-call.ts")).href);
+const { PendingActions } = await import(pathToFileURL(join(hostApiSrc, "tenant-board/assistant-tools.ts")).href);
+const { cadenceBundleDigest } = await import(pathToFileURL(join(hostApiSrc, "marketplace-artifact.ts")).href);
+const { workspaceMcpAppCallSchema } = await import(
+  pathToFileURL(resolve(hostApiSrc, "../../../packages/contracts/src/workspace-mcp.ts")).href
+);
 const { prepareAppStorage } = await import(pathToFileURL(admissionPath).href);
 const { TenantAppStorage } = await import(pathToFileURL(enginePath).href);
 const {
@@ -81,11 +90,11 @@ const sql = {
   },
 };
 
-const tx = (action) => {
+const tx = (action, preview = false) => {
   db.exec("BEGIN");
   try {
     const result = action();
-    db.exec("COMMIT");
+    db.exec(preview ? "ROLLBACK" : "COMMIT");
     return result;
   } catch (error) {
     db.exec("ROLLBACK");
@@ -101,7 +110,7 @@ async function callHost(operation, args, opts = {}) {
   return serveAppRecords({
     sql,
     storage,
-    transaction: tx,
+    transaction: (action) => tx(action, opts.preview),
     scope,
     namespaceInstallId: scope.installId,
     recordKind: prepared.recordKind,
@@ -110,6 +119,7 @@ async function callHost(operation, args, opts = {}) {
     readerIsOwner: opts.readerIsOwner === undefined ? true : opts.readerIsOwner,
     nowSeconds: 2_000,
     recordWriteSchema: prepared.recordWriteSchema,
+    preview: opts.preview ?? false,
   });
 }
 
@@ -210,6 +220,125 @@ if (memberRead.status !== 403) {
   throw new Error(`Expected 403 for member read, got ${memberRead.status}`);
 }
 
+// Exercise the same payloads that the installed skill serves, not hand-maintained copies.
+const bundleRoot = join(root, "app");
+const manifest = JSON.parse(readFileSync(join(bundleRoot, "screens/video-studio/screens.json"), "utf8"));
+const files = Object.fromEntries(
+  readdirSync(bundleRoot, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      return [path.slice(bundleRoot.length + 1), readFileSync(path, "utf8")];
+    }),
+);
+const digest = await cadenceBundleDigest(files);
+const app = "video-studio";
+const installation = { name: app, installId: scope.installId, digest, title: "Video Studio", approved: true };
+const deps = {
+  authorize: async () => {},
+  role: async () => "owner",
+  assets: {
+    get: async (key) => {
+      const text =
+        key === `bundles/${digest.slice(7)}.json` ? JSON.stringify({ files })
+          : key.endsWith("/screens.json") ? files["screens/video-studio/screens.json"]
+          : undefined;
+      return text === undefined ? null : { text: async () => text };
+    },
+  },
+  store: () => ({
+    readAppInstallations: async () => [installation],
+    tableAccessForAssistant: async () => "owner_only",
+    previewVersionedAppRecordsForAssistant: ({ operation, args }) => callHost(operation, args, { preview: true }),
+    readAppRecordsForAssistant: ({ operation, args, reader }) => callHost(operation, args, { readerIsOwner: reader === "owner" }),
+  }),
+};
+const ticketSkill = await runAppSkill(deps, { app, skill: "ticket-storyboard" });
+assert.equal(ticketSkill.source, "app_skill", JSON.stringify(ticketSkill));
+const ticketFormat = ticketSkill.files.find((file) => file.path === "references/storyboard-format.md");
+assert.ok(ticketFormat, "Installed ticket skill publishes its storyboard format");
+const ticketExample = ticketFormat.text.match(/^```json\n[\s\S]*?\n```$/m)?.[0];
+assert.ok(ticketExample && parseStoryboard(ticketExample).ok, "The hosted skill example imports in Studio");
+
+const skill = await runAppSkill(deps, { app, skill: "storyboard-editor" });
+assert.equal(skill.source, "app_skill", JSON.stringify(skill));
+const reference = skill.files.find((file) => file.path === "references/record-actions.md");
+assert.ok(reference, "Installed skill must return its record action examples");
+const calls = [...reference.text.matchAll(/^```json\n([\s\S]*?)\n```$/gm)].map((matched) =>
+  workspaceMcpAppCallSchema.parse(JSON.parse(matched[1])),
+);
+const [listProjects, createStoryboard, showProject, listScenes, showScene, editScene] = calls;
+assert.equal(calls.length, 6);
+async function runExample(call, opts) {
+  assert.equal(call.app, "video-studio");
+  assert.ok(manifest.operations.includes(call.operation), `${call.operation} is not declared by the bundle`);
+  return callHost(call.operation, call.args, opts);
+}
+
+const pending = new Map();
+const actions = new PendingActions({
+  get: async (key) => pending.get(key),
+  put: async (key, value) => pending.set(key, value),
+});
+const inChat = await runAppCall({ ...deps, actions }, createStoryboard);
+assert.equal(inChat.body?.staged, true, JSON.stringify(inChat));
+for (const via of ["mcp", "cli"]) {
+  const remote = await runAppCall({
+    ...deps,
+    origin: { via, kind: "agent", label: "Example assistant" },
+    stageRemote: async (draft) => {
+      assert.equal(draft.operation, createStoryboard.operation);
+      assert.equal(draft.ownerOnly, true);
+      return { ok: true, id: "a".repeat(32), outcome: "pending", replayed: false };
+    },
+  }, createStoryboard);
+  assert.equal(remote.body?.status, "pending", JSON.stringify(remote));
+}
+const hiddenProject = await runAppCall(deps, showProject);
+assert.equal(hiddenProject.code, "not_found", "staging must not write the project");
+const created = await runExample(createStoryboard);
+assert.equal(created.status, 200, JSON.stringify(created.body));
+const listed = await runAppCall(deps, listProjects);
+assert.ok(listed.body.records.some((row) => row.id === showProject.args.record_id));
+const project = await runExample(showProject);
+assert.equal(project.body.record.profile.title, "Notebook launch");
+const scenes = await runExample(listScenes);
+assert.deepEqual(
+  scenes.body.records.map((row) => row.id),
+  [showScene.args.record_id],
+  "the storyboard must not include another project's scenes",
+);
+const initialScene = await runExample(showScene);
+assert.equal(initialScene.body.record.revision, editScene.args.expected_revision);
+const updated = await runExample(editScene);
+assert.equal(updated.status, 200, JSON.stringify(updated.body));
+const stale = await runExample(editScene);
+assert.equal(stale.status, 409, JSON.stringify(stale.body));
+const edited = await runExample(showScene);
+assert.equal(edited.body.record.profile.caption, editScene.args.profile.caption);
+assert.equal(edited.body.record.profile.duration_ds, editScene.args.profile.duration_ds);
+assert.equal(edited.body.record.profile.hook, initialScene.body.record.profile.hook);
+assert.equal((await runExample(showScene, { readerIsOwner: false })).status, 403);
+
+const blank = structuredClone(createStoryboard);
+blank.args.items = blank.args.items.filter((item) => item.table !== "video_scenes");
+for (const item of blank.args.items) {
+  item.record_id += "_blank";
+  item.profile.project_key += "_blank";
+  if (item.table === "audit_events") item.profile.event_key = item.record_id;
+}
+const newBlank = await runExample(blank);
+assert.equal(newBlank.status, 200, JSON.stringify(newBlank.body));
+const blankScenes = await runExample({
+  ...listScenes,
+  args: {
+    ...listScenes.args,
+    filters: [{ field: "project_key", op: "eq", value: blank.args.items[0].profile.project_key }],
+  },
+});
+assert.equal(blankScenes.status, 200);
+assert.deepEqual(blankScenes.body.records, []);
+
 console.log(
   JSON.stringify(
     {
@@ -219,6 +348,8 @@ console.log(
       referenceEnforced: true,
       appendOnlyEnforced: true,
       ownerOnlyEnforced: true,
+      sharedStoryboardExamplesVerified: true,
+      sharedAppDispatchStagingVerified: true,
     },
     null,
     2,

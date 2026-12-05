@@ -307,6 +307,34 @@
 /* Cards / Projects / Templates / Brand */
 .vs-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .vs-search { flex: 1; min-width: 200px; max-width: 360px; }
+.vs-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 150px), calc((100% - 50px) / 6)), 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.vs-project-tile { min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--color-ink-700); border-radius: 8px; background: var(--color-ink-850); }
+.vs-project-open { flex: 1; width: 100%; min-width: 0; display: grid; grid-template-rows: auto 1fr; padding: 0; border-radius: inherit; text-align: start; cursor: pointer; }
+.vs-project-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.vs-project-open:hover .vs-project-summary { background: var(--color-ink-800); }
+.vs-project-cover { display: grid; place-items: center; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 7px 7px 0 0; background: var(--color-ink-875); }
+.vs-project-frame { display: grid; align-content: end; position: relative; width: 100%; aspect-ratio: 9 / 16; background: var(--color-ink-700); color: var(--color-ink-100); overflow: hidden; }
+.vs-project-frame[data-aspect="16:9"] { width: 92%; aspect-ratio: 16 / 9; }
+.vs-project-frame[data-aspect="1:1"] { width: 82%; aspect-ratio: 1; }
+.vs-project-frame[data-art]::before { content: ""; position: absolute; inset: 16% 24% auto; aspect-ratio: 1; border: 1px solid var(--color-ink-500); transform: rotate(-12deg); }
+.vs-project-frame[data-art="pour"]::before { aspect-ratio: 2; transform: rotate(8deg); }
+.vs-project-frame[data-art="card"]::before,
+.vs-project-frame[data-art="outro"]::before { border-radius: 50%; transform: none; }
+.vs-project-frame[data-aspect="16:9"]::before { inset-inline: 36%; aspect-ratio: 2; }
+.vs-project-frame:not([data-art]) { width: 64%; border: 1px dashed var(--color-edge); background: transparent; }
+.vs-project-cover-copy { position: relative; margin: 8% 10% 12%; font-size: var(--text-body); font-weight: 700; line-height: 1.12; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.vs-project-summary { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 9px 10px; border-radius: 0 0 7px 7px; overflow-wrap: anywhere; }
+.vs-project-status { justify-self: start; font-size: var(--text-micro); color: var(--color-ink-300); }
+.vs-project-actions { padding: 0 6px 6px; display: flex; justify-content: flex-end; }
+.vs-project-resume { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--color-ink-700); border-radius: 8px; background: var(--color-ink-850); }
+.vs-project-start { justify-content: center; margin-top: 8px; }
 .vs-cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 12px; }
 .vs-card { border: 1px solid var(--color-ink-700); border-radius: 8px; background: var(--color-ink-850); overflow: hidden; display: flex; flex-direction: column; }
 .vs-card-thumb { position: relative; height: 150px; background: #14171c; display: grid; place-items: center; overflow: hidden; width: 100%; border: 0; cursor: pointer; }

@@ -67,7 +67,7 @@ function project(next: Pushed | null): ScopeSnapshot | null {
           actions: [...next.actions],
           route: next.route
             ? { ...next.route, params: next.route.params ?? {} }
-            : { section: "studio", view: "list", record_id: null, segment_id: null, params: {} },
+            : { section: "projects", view: "list", record_id: null, segment_id: null, params: {} },
         };
   return snapshot;
 }

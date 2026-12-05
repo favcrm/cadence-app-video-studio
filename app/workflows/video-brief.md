@@ -15,21 +15,22 @@ No step reads external URLs, triggers paid generation, or publishes media extern
 agent: {{writer}}
 size: S
 action: local.text.produce
+skill: ticket-storyboard
 
-Draft one plain-text 3-to-5-scene storyboard brief using only the quoted topic and format constraints:
+Draft one 3-to-5-scene storyboard using the ticket-storyboard skill and only the quoted topic and format constraints:
 TOPIC: {{topic}}
 FORMAT: {{format}}
 
 Follow `rubrics/video-brand-policy.md`: keep the Scene 1 hook concise (at most 40 characters)
 and captions scannable (at most 90 characters per scene), suggest whether each scene fits
-HyperFrames motion graphics or cinematic B-roll, include decisecond durations (`duration_ds`),
+motion graphics or cinematic footage in each scene prompt, include decisecond durations (`duration_ds`),
 and avoid unverified superlatives or invented metrics. Do not claim any video was rendered or published.
 
-Return only the brief as one text/plain artifact through the authenticated
+Return only the raw JSON storyboard as one text/plain artifact through the authenticated
 local run result envelope in the kickoff. At most 1,800 Unicode characters.
 No fetching URLs, files or records, and no platform calls.
 
 ### Acceptance
-- [ ] one bounded plain-text 3-to-5-scene storyboard brief
+- [ ] one bounded 3-to-5-scene storyboard in the skill's JSON format
 - [ ] exact topic facts preserved with Scene 1 hook <= 40 chars and captions <= 90 chars
 - [ ] no unverified superlatives and no claim of live render or publish
