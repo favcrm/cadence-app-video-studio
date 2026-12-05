@@ -22,6 +22,7 @@ import { SceneStage } from "./SceneStage";
 import { clampSceneDuration, SceneTimeline } from "./SceneTimeline";
 import { ClipPicker } from "./ClipPicker";
 import { ExportPanel } from "./ExportPanel";
+import { MAX_SCENE_ORDER_ITEMS } from "./records";
 
 interface StudioTabProps {
   project: StoredRecord<VideoProjectProfile>;
@@ -65,7 +66,7 @@ export function StudioTab({
   onAddScene,
   onDuplicateScene,
   onArchiveScene,
-  canReorder,
+  canReorder: canWriteOrder,
   onMoveScene,
 }: StudioTabProps) {
   const { locale, t } = useLocale();
@@ -153,6 +154,8 @@ export function StudioTab({
     voiceType !== project.profile.audio_json.voice_type || voiceScript !== project.profile.audio_json.voice_script ||
     bgmTrack !== project.profile.audio_json.bgm_track || autoDuck !== project.profile.audio_json.auto_duck;
   const timelineDisabled = saving || sceneDirty || projectDirty;
+  const atSceneLimit = scenes.length >= MAX_SCENE_ORDER_ITEMS;
+  const canReorder = canWriteOrder && scenes.length <= MAX_SCENE_ORDER_ITEMS;
   const moveScene = async (scene: StoredRecord<VideoSceneProfile>, index: number) => {
     if (!activeScene || timelineDisabled || !canReorder) return;
     pendingSelection.current = { id: activeScene.id, scenes };
@@ -590,7 +593,7 @@ export function StudioTab({
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={saving}
+                  disabled={timelineDisabled || atSceneLimit}
                   onClick={() => void onDuplicateScene(activeScene, scenes.length + 1)}
                 >
                   {t("duplicateScene")}
@@ -612,7 +615,7 @@ export function StudioTab({
               <Button
                 size="sm"
                 variant="primary"
-                disabled={saving}
+                disabled={timelineDisabled || atSceneLimit}
                 onClick={() => void onAddScene(project.profile.project_key, scenes.length + 1)}
               >
                 {t("addScene")}
@@ -621,6 +624,7 @@ export function StudioTab({
           )}
         </div>
         {sceneDirty || projectDirty ? <div className="vs-timeline-hint">{t("timelineSaveFirst")}</div> : null}
+        {!readOnly && atSceneLimit && <div className="vs-timeline-hint">{t("timelineSceneLimit", { count: MAX_SCENE_ORDER_ITEMS })}</div>}
         <span className="vs-timeline-status" role="status">{timelineAnnouncement}</span>
         <div className="vs-track-wrap">
           <div className="vs-playhead-needle" style={{ left: `${playheadPct.toFixed(2)}%` }} aria-hidden="true" />

@@ -117,7 +117,8 @@ export default function VideoStudioScreen() {
 
   const refreshRecords = async (table: "projects" | "scenes") => {
     if (!scopeSnap) return;
-    setDataset(await loadWorkspaceData(scopeSnap.scope, dataset ?? undefined, table));
+    const result = await loadWorkspaceData(scopeSnap.scope, dataset ?? undefined, table);
+    setDataset(current => current ? { ...current, [table]: result[table] } : result);
   };
 
   useEffect(() => {

@@ -56,6 +56,14 @@ describe("scene timeline", () => {
     expect(scenes.map((scene) => scene.id)).toEqual(["a", "b", "c", "d"]);
   });
 
+  test("allows a complete saved order at the limit but never returns a truncated order", () => {
+    const many = Array.from({ length: 101 }, (_, index) => ({ id: `scene_${index}` }));
+    const atLimit = movedSceneIds(many.slice(0, 100), "scene_0", 99);
+    expect(atLimit).toHaveLength(100);
+    expect(atLimit?.at(-1)).toBe("scene_0");
+    expect(movedSceneIds(many, "scene_0", 100)).toBeNull();
+  });
+
   test("keeps unnamed scenes in their existing order and ignores stale or duplicate IDs", () => {
     expect(orderProjectScenes(scenes, ["c", "missing", "c", "a"]).map((scene) => scene.id)).toEqual(["c", "a", "b", "d"]);
     expect(orderProjectScenes(scenes, null)).toEqual(scenes);

@@ -333,11 +333,16 @@ export function orderProjectScenes(
   for (const scene of scenes) if (byId.has(scene.id)) ordered.push(scene);
   return ordered;
 }
+
+// Match app storage's scene_order_json bound; never save a partial scene order.
+export const MAX_SCENE_ORDER_ITEMS = 100;
+
 export function movedSceneIds(
   scenes: StoredRecord<VideoSceneProfile>[],
   sceneId: string,
   targetIndex: number,
 ): string[] | null {
+  if (scenes.length > MAX_SCENE_ORDER_ITEMS) return null;
   const from = scenes.findIndex((scene) => scene.id === sceneId);
   if (from < 0 || !Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= scenes.length || from === targetIndex) return null;
   const ids = scenes.map((scene) => scene.id);
