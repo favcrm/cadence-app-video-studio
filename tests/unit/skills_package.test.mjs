@@ -7,7 +7,7 @@ const skillsRoot = resolve(root, "app/skills");
 
 const EXPECTED_SKILLS = [
   "clip-generator",
-  "hyperframes-template",
+  "motion-template",
   "storyboard-editor",
   "ticket-storyboard",
   "video-director",
@@ -25,7 +25,7 @@ function listRelativeFiles(dir, current = dir) {
 }
 
 describe("video-studio bundled skill packages", () => {
-  test("all skill directories ship valid skill.json manifests and SKILL.md frontmatter", () => {
+  test("all bundled skills declare their full inventory and have valid frontmatter", () => {
     expect(existsSync(skillsRoot)).toBe(true);
     const dirs = readdirSync(skillsRoot).sort();
     expect(dirs).toEqual(EXPECTED_SKILLS);
@@ -40,10 +40,8 @@ describe("video-studio bundled skill packages", () => {
       expect(Object.keys(manifest).sort()).toEqual(["files", "name", "schema"]);
       expect(manifest.schema).toBe(1);
       expect(manifest.name).toBe(tag);
-      expect(manifest.files).toEqual(tag === "ticket-storyboard"
-        ? ["SKILL.md", "references/storyboard-format.md"]
-        : ["SKILL.md"]);
-      for (const file of manifest.files) expect(present).toContain(file);
+      expect(manifest.files).toContain("SKILL.md");
+      expect([...manifest.files, "skill.json"].sort()).toEqual(present.sort());
 
       const skillMd = readFileSync(join(dir, "SKILL.md"), "utf8");
       const lines = skillMd.replace(/\r\n?/g, "\n").split("\n");

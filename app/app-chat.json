@@ -6,9 +6,9 @@
       "id": "studio",
       "label": "Studio",
       "prompts": [
-        "Generate an AI clip for this scene with the default model",
-        "Add a closing CTA scene, rewrite zh-HK captions, open Canvas",
-        "Check all scenes against the active Workspace Brand Kit"
+        "Show this project's scenes in timeline order",
+        "Propose a shorter caption for the opening scene",
+        "Check this project's captions against its Workspace Brand Kit"
       ],
       "record": {
         "label": "Project"
@@ -18,9 +18,9 @@
       "id": "projects",
       "label": "Projects",
       "prompts": [
-        "Create a 9:16 Reel storyboard and generate AI B-roll clips",
-        "List active and archived video projects",
-        "Open the newest 9:16 Reel in Chat Canvas"
+        "Start a blank 9:16 video project",
+        "List active video projects, newest first",
+        "Open the newest 9:16 project in Chat Canvas"
       ]
     },
     {
