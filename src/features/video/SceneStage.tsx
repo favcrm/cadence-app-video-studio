@@ -332,7 +332,7 @@ export function SceneStage({
               )}
             </div>
           ) : (
-            <div className="vs-empty-stage">No scene selected</div>
+            <div className="vs-empty-stage">{t("noScenesYet")}</div>
           )}
         </div>
       </div>

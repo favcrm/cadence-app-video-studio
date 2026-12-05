@@ -16,18 +16,18 @@
     {
       "name": "client.js",
       "media_type": "text/javascript",
-      "size": 128527,
-      "sha256": "sha256:e7c701bf1270122acbe670d72b34da5a008896416db3d90f50b72943a1aad071"
+      "size": 128072,
+      "sha256": "sha256:4c780d686fa7702fa7d5a86629ac410bd3c4660ce322f589a5536a69e7ce24a6"
     },
     {
       "name": "video-studio.css",
       "media_type": "text/css",
-      "size": 34329,
-      "sha256": "sha256:e682039b91040e0b3cfd78a7594e69b12cf3417a5061fc9574cda327aa8ace7c"
+      "size": 36731,
+      "sha256": "sha256:b77a6b3290d4ed89a157d539f4430c36be372e3e85d15299905015c313af0ba3"
     }
   ],
   "provenance": {
-    "source_digest": "sha256:23299e2c715c0d72e7612acafbb6f58bdcba90d4e40367ef98951f0e29764939",
+    "source_digest": "sha256:5ad1da2507a77a5710c00e00013f90e393708bb349ff0b20165b53da3d6e12c4",
     "sdk_digest": "sha256:fd65c974511e63b3996e9fa7e438fb4e39df5f508d11636116ef150fcc123e35",
     "toolchain_digest": "sha256:e21cfc8222db408abe6ba5a482520639d9cf4b96481c19aff4b4246af8a65e42"
   },
@@ -49,23 +49,23 @@
   ],
   "navigation": {
     "section_query": "video",
-    "default_section": "studio",
+    "default_section": "projects",
     "sections": [
-      {
-        "id": "studio",
-        "label": "Studio",
-        "i18n": {
-          "zh-TW": {
-            "label": "製作室"
-          }
-        }
-      },
       {
         "id": "projects",
         "label": "Projects",
         "i18n": {
           "zh-TW": {
             "label": "影片專案"
+          }
+        }
+      },
+      {
+        "id": "studio",
+        "label": "Studio",
+        "i18n": {
+          "zh-TW": {
+            "label": "製作室"
           }
         }
       },

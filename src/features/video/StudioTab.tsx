@@ -31,7 +31,7 @@ interface StudioTabProps {
   onSelectProject: (projectKey: string) => void;
   onOpenBrand: () => void;
   onRefresh: () => void;
-  onNewVideo: () => void;
+  onNewVideo?: () => void;
   onSaveProject: (project: StoredRecord<VideoProjectProfile>, patch: Partial<VideoProjectProfile>) => Promise<void>;
   onSaveScene: (scene: StoredRecord<VideoSceneProfile>, patch: Partial<VideoSceneProfile>) => Promise<void>;
   onAddScene: (projectKey: string, nextOrder: number) => Promise<void>;
@@ -171,7 +171,7 @@ export function StudioTab({
           <Button size="sm" variant="secondary" onClick={onRefresh}>
             {t("refresh")}
           </Button>
-          {!readOnly && (
+          {!readOnly && onNewVideo && (
             <Button size="sm" variant="primary" onClick={onNewVideo}>
               + {t("newVideo")}
             </Button>

@@ -17,7 +17,6 @@ import { useCanvasReadOnly, useScope, useSurfaceRole } from "../../bridge/scope"
 import type { Section } from "../../bridge/services";
 import {
   SYNTHETIC_BRANDS_FALLBACK,
-  VIDEO_TEMPLATES,
   type BrandBundle,
   type BrandListResult,
   type StoredRecord,
@@ -34,12 +33,11 @@ import { ProjectsTab } from "./ProjectsTab";
 import {
   addSceneToProject,
   archiveSceneRecord,
-  createProjectFromTemplate,
+  createProject,
   duplicateSceneRecord,
   loadBrandBundle,
   loadBrandCatalog,
   loadWorkspaceData,
-  seedStarterWorkspace,
   setProjectArchived,
   swapSceneOrder,
   updateProjectRecord,
@@ -67,8 +65,8 @@ export default function VideoStudioScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [activeProjectKey, setActiveProjectKey] = useState<string | null>(null);
-  const [canvasLibraryPicked, setCanvasLibraryPicked] = useState(false);
+  const [lastProjectKey, setLastProjectKey] = useState<string | null>(null);
+  const [canvasProjectKey, setCanvasProjectKey] = useState<string | null>(null);
   const [brandList, setBrandList] = useState<BrandListResult>({
     default_slug: "default",
     destination_map: {},
@@ -82,13 +80,14 @@ export default function VideoStudioScreen() {
   const [newTitle, setNewTitle] = useState("");
   const [newAspect, setNewAspect] = useState<VideoAspect>("9:16");
 
-  const section: Section = scopeSnap?.route.section ?? "studio";
+  const section: Section = scopeSnap?.route.section ?? "projects";
   const routeParams = scopeSnap?.route.params ?? {};
   const routeRecordId = scopeSnap?.route.record_id || routeParams.id || null;
   const isCanvasView =
     surfaceRole === "canvas" || routeParams.mode === "preview" || routeParams.mode === "edit";
   const effectiveReadOnly =
     canvasReadOnly || routeParams.mode === "preview" || !scopeSnap?.actions.includes("records.update");
+  const canCreate = !isCanvasView && !effectiveReadOnly && scopeSnap?.actions.includes("records.batch") === true;
 
   const reload = useCallback(async () => {
     if (!scopeSnap) return;
@@ -102,14 +101,6 @@ export default function VideoStudioScreen() {
       setDataset(data);
       setBrandList(brandsRes.list);
       setBrandFallback(brandsRes.fallback);
-      const firstActive = data.projects.find((p) => p.profile.archived !== true) ?? data.projects[0];
-      const targetKey = routeRecordId || activeProjectKey || firstActive?.profile.project_key || null;
-      setActiveProjectKey(targetKey);
-      const chosenSlug =
-        data.projects.find((p) => p.profile.project_key === targetKey)?.profile.brand_slug ||
-        brandsRes.list.default_slug ||
-        "default";
-      setActiveBrandSlug(chosenSlug);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Video Studio.");
     } finally {
@@ -122,12 +113,9 @@ export default function VideoStudioScreen() {
   }, [reload]);
 
   useEffect(() => {
-    if (routeRecordId) setActiveProjectKey(routeRecordId);
-  }, [routeRecordId]);
-
-  useEffect(() => {
-    if (section !== "projects") setCanvasLibraryPicked(false);
-  }, [section]);
+    setCanvasProjectKey(null);
+    setLastProjectKey(null);
+  }, [scopeSnap?.scope.installId, scopeSnap?.scope.digest]);
 
   useEffect(() => {
     if (!scopeSnap) return;
@@ -147,7 +135,7 @@ export default function VideoStudioScreen() {
     try {
       await patchRoute({
         section: nextSection,
-        ...(recordId !== undefined ? { record_id: recordId } : {}),
+        record_id: recordId ?? null,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update view route.");
@@ -157,7 +145,7 @@ export default function VideoStudioScreen() {
   const navAdapter = useMemo<NavigationAdapter>(
     () => ({
       navigate: (href: string) => {
-        const nextSection = (href.replace(/^#/, "") || "studio") as Section;
+        const nextSection = (href.replace(/^#/, "") || "projects") as Section;
         void navigateSection(nextSection);
       },
       href: (href: string) => href,
@@ -166,19 +154,20 @@ export default function VideoStudioScreen() {
     [navigateSection],
   );
 
-  const activeProjects = useMemo(
-    () => (dataset?.projects ?? []).filter((p) => p.profile.archived !== true),
-    [dataset],
-  );
+  const projectKey = section === "studio" ? routeRecordId : isCanvasView ? canvasProjectKey : null;
+  const selectedProject = dataset?.projects.find((p) => p.profile.project_key === projectKey);
+  const recentDraft = dataset?.projects.find((p) =>
+    p.profile.archived !== true && p.profile.status === "draft" && p.profile.project_key === lastProjectKey,
+  ) ?? dataset?.projects.find((p) => p.profile.archived !== true && p.profile.status === "draft");
+  const projectBrandSlug = selectedProject?.profile.brand_slug ?? brandList.default_slug;
 
-  const selectedProject = useMemo(() => {
-    if (!dataset || dataset.projects.length === 0) return null;
-    return (
-      dataset.projects.find((p) => p.profile.project_key === activeProjectKey) ??
-      activeProjects[0] ??
-      dataset.projects[0]
-    );
-  }, [dataset, activeProjectKey, activeProjects]);
+  useEffect(() => {
+    setActiveBrandSlug(projectBrandSlug);
+  }, [projectBrandSlug, projectKey]);
+
+  useEffect(() => {
+    if (!isCanvasView && selectedProject) setLastProjectKey(selectedProject.profile.project_key);
+  }, [isCanvasView, selectedProject]);
 
   const projectScenes = useMemo(() => {
     if (!dataset || !selectedProject) return [];
@@ -195,27 +184,19 @@ export default function VideoStudioScreen() {
   }, [dataset, selectedProject]);
 
   const handleOpenProject = async (key: string) => {
-    setActiveProjectKey(key);
-    const matched = dataset?.projects.find((p) => p.profile.project_key === key);
-    if (matched) setActiveBrandSlug(matched.profile.brand_slug);
     if (isCanvasView) {
-      setCanvasLibraryPicked(true);
+      setCanvasProjectKey(key);
       return;
     }
     await navigateSection("studio", key);
   };
 
-  const handleSeed = async () => {
-    if (!scopeSnap) return;
-    setSaving(true);
-    try {
-      await seedStarterWorkspace(scopeSnap.scope);
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to seed workspace.");
-    } finally {
-      setSaving(false);
-    }
+  const openBlank = () => {
+    if (!canCreate) return;
+    setNewTitle("");
+    setNewAspect("9:16");
+    setError(null);
+    setNewOpen(true);
   };
 
   const handleSaveProject = async (
@@ -273,7 +254,7 @@ export default function VideoStudioScreen() {
     if (!scopeSnap) return;
     setSaving(true);
     try {
-      await addSceneToProject(scopeSnap.scope, projectKey, nextOrder);
+      await addSceneToProject(scopeSnap.scope, projectKey, nextOrder, { title: t("sceneNumber", { number: nextOrder }) });
       setNotice(t("savedNotice"));
       await reload();
     } catch (err) {
@@ -330,26 +311,23 @@ export default function VideoStudioScreen() {
     }
   };
 
-  const handleUseTemplate = async (
-    tpl: VideoTemplate,
-    customTitle?: string,
-    customAspect?: VideoAspect,
-  ) => {
-    if (!scopeSnap) return;
+  const handleCreateProject = async (title: string, aspect: VideoAspect, template?: VideoTemplate) => {
+    const name = title.trim();
+    if (!scopeSnap || !canCreate || saving || !name) return;
     setSaving(true);
+    setError(null);
     try {
-      const key = await createProjectFromTemplate(scopeSnap.scope, {
-        title: customTitle || `${tpl.title} — Copy`,
+      const key = await createProject(scopeSnap.scope, {
+        title: name,
         brandSlug: activeBrandSlug,
-        aspect: customAspect ?? tpl.aspect,
-        template: tpl,
+        aspect,
+        template,
       });
-      setActiveProjectKey(key);
       setNewOpen(false);
-      await navigateSection("studio", key);
       await reload();
+      await navigateSection("studio", key);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create storyboard.");
+      setError(err instanceof Error ? err.message : t("createProjectError"));
     } finally {
       setSaving(false);
     }
@@ -363,20 +341,18 @@ export default function VideoStudioScreen() {
   );
 
   const sectionHeading =
-    section === "projects"
-      ? t("tabProjects")
-      : section === "templates"
-        ? t("tabTemplates")
-        : t("tabBrand");
+    section === "studio" ? t("tabStudio")
+      : section === "projects" ? t("tabProjects")
+        : section === "templates" ? t("tabTemplates") : t("tabBrand");
 
   return (
     <LocaleTextProvider value={translateScreenUi}>
       <LocaleContext.Provider value={{ locale, t }}>
         <NavigationProvider adapter={navAdapter}>
           <div className="vs-root">
-            {!isCanvasView && (section !== "studio" || activeProjects.length === 0) && (
+            {!isCanvasView && (section !== "studio" || !selectedProject) && (
               <header className="vs-headbar">
-                <h2 className="vs-section-heading">{section === "studio" ? t("tabStudio") : sectionHeading}</h2>
+                <h2 className="vs-section-heading">{sectionHeading}</h2>
                 <div className="vs-row">
                   <button
                     type="button"
@@ -389,9 +365,9 @@ export default function VideoStudioScreen() {
                   <Button size="sm" variant="secondary" onClick={() => void reload()}>
                     {t("refresh")}
                   </Button>
-                  {!effectiveReadOnly && (
-                    <Button size="sm" variant="primary" onClick={() => setNewOpen(true)}>
-                      + {t("newVideo")}
+                  {canCreate && (dataset?.projects.length ?? 0) > 0 && (
+                    <Button size="sm" variant="primary" disabled={saving} onClick={openBlank}>
+                      {t("newVideo")}
                     </Button>
                   )}
                 </div>
@@ -405,9 +381,9 @@ export default function VideoStudioScreen() {
               <Loading>{t("loadingWorkspace")}</Loading>
             ) : section === "templates" ? (
               <TemplatesTab
-                readOnly={effectiveReadOnly}
+                readOnly={!canCreate}
                 saving={saving}
-                onUseTemplate={(tpl) => void handleUseTemplate(tpl)}
+                onUseTemplate={(tpl) => void handleCreateProject(t("templateCopy", { title: tpl.title }), tpl.aspect, tpl)}
               />
             ) : section === "brand" ? (
               <BrandTab
@@ -418,23 +394,7 @@ export default function VideoStudioScreen() {
                 scenes={projectScenes.map((s) => s.profile)}
                 onSelectBrand={(slug) => setActiveBrandSlug(slug)}
               />
-            ) : !dataset || dataset.projects.length === 0 ? (
-              <EmptyState title={t("emptyWorkspaceTitle")} name="video_projects">
-                <p>{t("emptyWorkspaceBody")}</p>
-                {!effectiveReadOnly && (
-                  <div className="mt-2">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={saving}
-                      onClick={() => void handleSeed()}
-                    >
-                      {t("seedStarter")}
-                    </Button>
-                  </div>
-                )}
-              </EmptyState>
-            ) : isCanvasView && section === "projects" && !canvasLibraryPicked ? (
+            ) : !dataset ? null : isCanvasView && section === "projects" && !canvasProjectKey ? (
               <div className="vs-canvas-shell">
                 <span className="vs-chip num">{t("canvasLibraryMode")}</span>
                 <ProjectsTab
@@ -461,36 +421,35 @@ export default function VideoStudioScreen() {
                 initialFilter={(routeParams.status as "all" | VideoStatus) || "all"}
                 readOnly={effectiveReadOnly}
                 saving={saving}
+                resumeProject={recentDraft}
                 onOpenProject={(key) => void handleOpenProject(key)}
                 onArchiveProject={(p, arch) => void handleArchiveProject(p, arch)}
+                onNewBlank={canCreate ? openBlank : undefined}
+                onBrowseTemplates={canCreate ? () => void navigateSection("templates") : undefined}
               />
-            ) : activeProjects.length === 0 ? (
-              <EmptyState title={t("emptyWorkspaceTitle")} name="video_projects">
-                <p>{t("emptyWorkspaceBody")}</p>
+            ) : !selectedProject ? (
+              <EmptyState title={t(projectKey ? "projectUnavailable" : "chooseProject")} name="video_projects">
                 <div className="vs-row mt-2">
-                  <Button size="sm" variant="secondary" onClick={() => void navigateSection("projects")}>
-                    {t("tabProjects")}
-                  </Button>
-                  {!effectiveReadOnly && (
-                    <Button size="sm" variant="primary" onClick={() => setNewOpen(true)}>
-                      + {t("newVideo")}
+                  {!isCanvasView && (
+                    <Button size="sm" onClick={() => void navigateSection("projects")}>
+                      {t("tabProjects")}
                     </Button>
                   )}
                 </div>
               </EmptyState>
-            ) : selectedProject ? (
+            ) : (
               <StudioTab
                 project={selectedProject}
                 allProjects={dataset.projects}
                 scenes={projectScenes}
                 renders={projectRenders}
                 brandAccent={brandAccent}
-                readOnly={effectiveReadOnly}
+                readOnly={effectiveReadOnly || selectedProject.profile.archived === true}
                 saving={saving}
                 onSelectProject={(key) => void handleOpenProject(key)}
                 onOpenBrand={() => void navigateSection("brand")}
                 onRefresh={() => void reload()}
-                onNewVideo={() => setNewOpen(true)}
+                onNewVideo={canCreate ? openBlank : undefined}
                 onSaveProject={handleSaveProject}
                 onSaveScene={handleSaveScene}
                 onAddScene={handleAddScene}
@@ -498,9 +457,9 @@ export default function VideoStudioScreen() {
                 onArchiveScene={handleArchiveScene}
                 onSwapScenes={handleSwapScenes}
               />
-            ) : null}
+            )}
 
-            {newOpen && (
+            {newOpen && canCreate && (
               <DrawerShell
                 kind="video_project"
                 label={t("drawerNewTitle")}
@@ -513,13 +472,13 @@ export default function VideoStudioScreen() {
                     label: t("newVideo"),
                     panel: (
                       <form
-                        id="vs-new-project-form"
                         className="vs-stack"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void handleUseTemplate(VIDEO_TEMPLATES[0], newTitle, newAspect);
+                          void handleCreateProject(newTitle, newAspect);
                         }}
                       >
+                        {error && <ErrorNotice>{error}</ErrorNotice>}
                         <Field label={t("projectTitleLabel")}>
                           {(props) => (
                             <input
@@ -527,7 +486,8 @@ export default function VideoStudioScreen() {
                               type="text"
                               className="field"
                               value={newTitle}
-                              placeholder="Cold Brew Summer Launch — 9:16 Reel"
+                              maxLength={160}
+                              required
                               onChange={(e) => setNewTitle(e.target.value)}
                             />
                           )}
@@ -539,9 +499,9 @@ export default function VideoStudioScreen() {
                               value={newAspect}
                               onChange={(v) => setNewAspect(v as VideoAspect)}
                               options={[
-                                { value: "9:16", label: "9:16 Reels / Shorts" },
-                                { value: "1:1", label: "1:1 Square Ad" },
-                                { value: "16:9", label: "16:9 Landscape" },
+                                { value: "9:16", label: "9:16" },
+                                { value: "1:1", label: "1:1" },
+                                { value: "16:9", label: "16:9" },
                               ]}
                             />
                           )}
@@ -559,8 +519,8 @@ export default function VideoStudioScreen() {
                       type="button"
                       size="sm"
                       variant="primary"
-                      disabled={saving}
-                      onClick={() => void handleUseTemplate(VIDEO_TEMPLATES[0], newTitle, newAspect)}
+                      disabled={saving || !newTitle.trim()}
+                      onClick={() => void handleCreateProject(newTitle, newAspect)}
                     >
                       {t("createProjectBtn")}
                     </Button>

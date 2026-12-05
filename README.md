@@ -3,6 +3,7 @@
 AI-first Storyboard & Scene Video Editor for Cadence workspaces (`AOS-847`).
 
 ## Capabilities
+- **Projects gallery:** Video Studio opens to Projects. Portrait-first cards show project formats without cropping other aspect ratios. Open an exact project, continue a recent draft, choose a template, or start with a blank timeline.
 - **Storyboard & Scene Editor (`Studio` / `Projects` / `Templates` / `Brand`):** Build multi-scene `9:16`, `16:9`, and `1:1` video projects backed by `app-storage/v1` (`video_projects`, `video_scenes`, `video_renders`, `audit_events`).
 - **Shared Brand Kits:** Reads `global/brands/<slug>/` (`brand.md`, `guardrails.md`, `examples.md`, `visual.md`, `assets/*`, `_map.json`) via the shared `brands.list` / `brands.show` screen verbs and checks scene copy against brand guardrails.
 - **Chat Canvas (`canvas_open`):** Declares `project` and `library` views so agents can open live preview and quick inline hook/caption/duration edits beside Home Chat.

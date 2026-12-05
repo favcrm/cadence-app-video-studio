@@ -29,7 +29,7 @@ function createVideoBridge(): VideoBridge {
     calls: CALL_FIELDS,
     argBytes: Object.fromEntries(OPERATIONS.map((verb) => [verb, requestBudget(verb)])),
     writeVerbs: WRITES,
-    route: { sections: SECTIONS, defaultSection: "studio", views: ["list", "new"] },
+    route: { sections: SECTIONS, defaultSection: "projects", views: ["list", "new"] },
     observations: ["records.list", "records.show", "brands.list", "brands.show"],
     maxInFlight: 8,
     timeoutMs: 65000,
