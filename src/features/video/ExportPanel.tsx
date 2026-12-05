@@ -11,12 +11,13 @@ type Stage = "checking" | "rendering" | "storing" | "downloading";
 type Task = { key: string; stage: Stage; percent?: number };
 type ExportAction = { type: "preview" | "export" } | { type: "download"; key: string; sha256: string };
 
-export function ExportPanel({ project, scenes, renders, disabled, readOnly }: {
+export function ExportPanel({ project, scenes, renders, disabled, readOnly, onSaved }: {
   project: StoredRecord<VideoProjectProfile>;
   scenes: StoredRecord<VideoSceneProfile>[];
   renders: StoredRecord<VideoRenderProfile>[];
   disabled: boolean;
   readOnly: boolean;
+  onSaved: () => void;
 }) {
   const { t } = useLocale();
   const scope = useScope();
@@ -90,6 +91,7 @@ export function ExportPanel({ project, scenes, renders, disabled, readOnly }: {
         if (!receipt) throw new ExportTransportError("unavailable");
         signal.throwIfAborted();
         await recordExport(scope.scope, projectKey, digest, receipt);
+        if (!signal.aborted) onSaved();
       }
     } catch (error) {
       if (!signal.aborted) setFailure({ key, code: error instanceof ExportTransportError ? error.code : "render_failed" });
