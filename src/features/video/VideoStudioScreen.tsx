@@ -42,7 +42,8 @@ import {
   loadBrandCatalog,
   loadWorkspaceData,
   setProjectArchived,
-  swapSceneOrder,
+  moveSceneOrder,
+  orderProjectScenes,
   updateProjectRecord,
   updateSceneRecord,
   type VideoWorkspaceDataset,
@@ -177,9 +178,9 @@ export default function VideoStudioScreen() {
 
   const projectScenes = useMemo(() => {
     if (!dataset || !selectedProject) return [];
-    return dataset.scenes.filter(
+    return orderProjectScenes(dataset.scenes.filter(
       (s) => s.profile.project_key === selectedProject.profile.project_key,
-    );
+    ), selectedProject.profile.scene_order_json);
   }, [dataset, selectedProject]);
 
   const projectRenders = useMemo(() => {
@@ -301,17 +302,16 @@ export default function VideoStudioScreen() {
     }
   };
 
-  const handleSwapScenes = async (
-    a: StoredRecord<VideoSceneProfile>,
-    b: StoredRecord<VideoSceneProfile>,
-  ) => {
-    if (!scopeSnap) return;
+  const handleMoveScene = async (scene: StoredRecord<VideoSceneProfile>, index: number): Promise<boolean> => {
+    if (!scopeSnap || !selectedProject) return false;
     setSaving(true);
     try {
-      await swapSceneOrder(scopeSnap.scope, a, b);
-      await reload();
+      const moved = await moveSceneOrder(scopeSnap.scope, selectedProject, projectScenes, scene.id, index);
+      if (moved) await reload();
+      return moved;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to reorder scenes.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -473,9 +473,11 @@ export default function VideoStudioScreen() {
               </EmptyState>
             ) : (
               <StudioTab
+                key={selectedProject.id}
                 project={selectedProject}
                 allProjects={dataset.projects}
                 scenes={projectScenes}
+                clipLibrary={dataset.scenes}
                 renders={projectRenders}
                 brandAccent={brandAccent}
                 readOnly={effectiveReadOnly || selectedProject.profile.archived === true}
@@ -489,7 +491,8 @@ export default function VideoStudioScreen() {
                 onAddScene={handleAddScene}
                 onDuplicateScene={handleDuplicateScene}
                 onArchiveScene={handleArchiveScene}
-                onSwapScenes={handleSwapScenes}
+                canReorder={!effectiveReadOnly}
+                onMoveScene={handleMoveScene}
               />
             )}
 

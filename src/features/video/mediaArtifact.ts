@@ -79,18 +79,27 @@ export function createMediaArtifactResolver(fetcher: MediaArtifactFetcher): Medi
 
 let sharedResolver: MediaArtifactResolver | null = null;
 
+async function loadMediaArtifact(mediaRef: string): Promise<MediaArtifactPayload | null> {
+  const snap = channel.bridge.getSnapshot();
+  if (!snap || !admitted("media.artifact.read", snap.actions) || !isMediaArtifactRef(mediaRef)) return null;
+  return channel.call<MediaArtifactPayload | null>(
+    { installId: snap.scope.installId, digest: snap.digest },
+    "media.artifact.read",
+    { media_ref: mediaRef },
+    { quiet: true },
+  );
+}
+
+export async function readApprovedClip(mediaRef: string): Promise<Blob | null> {
+  const payload = await loadMediaArtifact(mediaRef);
+  if (!payload || !(payload.bytes instanceof ArrayBuffer) || !payload.bytes.byteLength ||
+    payload.sha256 !== mediaRef.slice(mediaRef.lastIndexOf(".") + 1) ||
+    (payload.mime_type !== "video/mp4" && payload.mime_type !== "video/webm")) return null;
+  return new Blob([payload.bytes], { type: payload.mime_type });
+}
+
 function getSharedResolver(): MediaArtifactResolver {
-  sharedResolver ??= createMediaArtifactResolver(async (mediaRef) => {
-    const snap = channel.bridge.getSnapshot();
-    if (!snap || !admitted("media.artifact.read", snap.actions)) return null;
-    const reply = (await channel.call(
-      { installId: snap.scope.installId, digest: snap.digest },
-      "media.artifact.read",
-      { media_ref: mediaRef },
-      { quiet: true },
-    )) as MediaArtifactPayload | null;
-    return reply;
-  });
+  sharedResolver ??= createMediaArtifactResolver(loadMediaArtifact);
   return sharedResolver;
 }
 

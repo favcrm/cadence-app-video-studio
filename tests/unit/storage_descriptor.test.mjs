@@ -11,9 +11,9 @@ describe("video-studio app-storage/v1 descriptor", () => {
     expect(descriptor.contract).toBe("app-storage/v1");
     expect(descriptor.app).toBe("video-studio");
     expect(descriptor.default_table).toBe("video_projects");
-    expect(descriptor.schema_version).toBe(2);
-    expect(descriptor.compatible_schema_versions).toEqual([1, 2]);
-    expect(descriptor.migrations).toHaveLength(2);
+    expect(descriptor.schema_version).toBe(3);
+    expect(descriptor.compatible_schema_versions).toEqual([1, 2, 3]);
+    expect(descriptor.migrations).toHaveLength(3);
 
     for (const mig of descriptor.migrations) {
       const migBytes = readFileSync(resolve(root, "app", mig.path));

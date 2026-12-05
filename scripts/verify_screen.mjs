@@ -220,6 +220,7 @@ const allowed = new Set([
   "react/jsx-runtime",
   "@hugeicons/react",
   "@hugeicons/core-free-icons",
+  "mediabunny",
 ]);
 const network = new Set([
   "fetch",

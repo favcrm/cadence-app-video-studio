@@ -43,9 +43,17 @@ describe("video-studio built screen bundle contract", () => {
     const clientJs = readFileSync(resolve(screenDir, "client.js"), "utf8");
     const runtimeJs = readFileSync(resolve(screenDir, "runtime.js"), "utf8");
     const combined = `${runtimeJs}\n${clientJs}`;
+    // Mediabunny emits these spec links as codec validation error text, not requests.
+    const codecDiagnosticUrls = new Set([
+      "https://www.webmproject.org/vp9/mp4/.",
+      "https://aomediacodec.github.io/av1-isobmff/.",
+      "https://www.w3.org/TR/webcodecs-aac-codec-registration/.",
+      "https://www.w3.org/TR/webcodecs-vorbis-codec-registration/.",
+      "https://www.w3.org/TR/webcodecs-flac-codec-registration/.",
+    ]);
     const urls = [...combined.matchAll(/https?:\/\/[^\s"'`)\\]+/g)]
       .map((m) => m[0])
-      .filter((u) => !u.startsWith("http://www.w3.org/") && !u.startsWith("https://react.dev/errors"));
+      .filter((u) => !u.startsWith("http://www.w3.org/") && !u.startsWith("https://react.dev/errors") && !codecDiagnosticUrls.has(u));
     expect(urls).toEqual([]);
 
     for (const forbidden of ["localStorage", "sessionStorage", "document.cookie", "XMLHttpRequest", "WebSocket", "eval("]) {

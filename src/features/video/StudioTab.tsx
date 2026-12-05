@@ -1,5 +1,5 @@
-import { Button, Field, Notice, Select } from "@cadence/screen-ui";
-import { useEffect, useState } from "react";
+import { Button, Field, Select } from "@cadence/screen-ui";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   fmtCostMicros,
   fmtDeciseconds,
@@ -19,11 +19,15 @@ import {
 import { useLocale } from "./locale";
 import { usePlaybackClock } from "./playback";
 import { SceneStage } from "./SceneStage";
+import { clampSceneDuration, SceneTimeline } from "./SceneTimeline";
+import { ClipPicker } from "./ClipPicker";
+import { ExportPanel } from "./ExportPanel";
 
 interface StudioTabProps {
   project: StoredRecord<VideoProjectProfile>;
   allProjects: StoredRecord<VideoProjectProfile>[];
   scenes: StoredRecord<VideoSceneProfile>[];
+  clipLibrary: StoredRecord<VideoSceneProfile>[];
   renders: StoredRecord<VideoRenderProfile>[];
   brandAccent: string;
   readOnly: boolean;
@@ -37,7 +41,8 @@ interface StudioTabProps {
   onAddScene: (projectKey: string, nextOrder: number) => Promise<void>;
   onDuplicateScene: (scene: StoredRecord<VideoSceneProfile>, nextOrder: number) => Promise<void>;
   onArchiveScene: (scene: StoredRecord<VideoSceneProfile>) => Promise<void>;
-  onSwapScenes: (a: StoredRecord<VideoSceneProfile>, b: StoredRecord<VideoSceneProfile>) => Promise<void>;
+  canReorder: boolean;
+  onMoveScene: (scene: StoredRecord<VideoSceneProfile>, index: number) => Promise<boolean>;
 }
 
 type InspTab = "scene" | "captions" | "audio" | "render";
@@ -46,6 +51,7 @@ export function StudioTab({
   project,
   allProjects,
   scenes,
+  clipLibrary,
   renders,
   brandAccent,
   readOnly,
@@ -59,7 +65,8 @@ export function StudioTab({
   onAddScene,
   onDuplicateScene,
   onArchiveScene,
-  onSwapScenes,
+  canReorder,
+  onMoveScene,
 }: StudioTabProps) {
   const { locale, t } = useLocale();
   const clock = usePlaybackClock(scenes, { keyboardShortcuts: true });
@@ -67,6 +74,8 @@ export function StudioTab({
   const [safeZone, setSafeZone] = useState(true);
 
   const activeScene = scenes[clock.sceneIdx] ?? scenes[0] ?? null;
+  const pendingSelection = useRef<{ id: string; scenes: typeof scenes } | null>(null);
+  const [timelineAnnouncement, setTimelineAnnouncement] = useState("");
 
   const [title, setTitle] = useState(project.profile.title);
   const [source, setSource] = useState<SceneSource>(activeScene?.profile.source ?? "HyperFrames");
@@ -93,11 +102,20 @@ export function StudioTab({
     setVoiceScript(project.profile.audio_json.voice_script);
     setBgmTrack(project.profile.audio_json.bgm_track);
     setAutoDuck(project.profile.audio_json.auto_duck);
-    clock.selectScene(0);
   }, [project.id, project.revision]);
+  useEffect(() => { clock.selectScene(0); }, [project.id]);
 
+  useLayoutEffect(() => {
+    const pending = pendingSelection.current;
+    if (!pending || pending.scenes === scenes) return;
+    const index = scenes.findIndex((scene) => scene.id === pending.id);
+    if (index >= 0 && index !== clock.sceneIdx) clock.selectScene(index);
+    else pendingSelection.current = null;
+  }, [scenes, clock.sceneIdx, clock.selectScene]);
   useEffect(() => {
     if (!activeScene) return;
+    if (pendingSelection.current && pendingSelection.current.id !== activeScene.id) return;
+    pendingSelection.current = null;
     setSource(activeScene.profile.source);
     setVideoModel(activeScene.profile.video_model ?? "");
     setPrompt(activeScene.profile.prompt);
@@ -124,6 +142,28 @@ export function StudioTab({
 
   const activeProjects = allProjects.filter((p) => p.profile.archived !== true);
   const playheadPct = clock.totalMs > 0 ? Math.min(100, (clock.playheadMs / clock.totalMs) * 100) : 0;
+  const sceneDirty = !!activeScene && (
+    source !== activeScene.profile.source || videoModel !== (activeScene.profile.video_model ?? "") ||
+    prompt !== activeScene.profile.prompt || hook !== activeScene.profile.hook ||
+    caption !== activeScene.profile.caption || durationDs !== activeScene.profile.duration_ds ||
+    motion !== activeScene.profile.motion || transition !== activeScene.profile.transition
+  );
+  const projectDirty = title !== project.profile.title ||
+    captionStyle !== project.profile.caption_style || captionPos !== project.profile.caption_pos ||
+    voiceType !== project.profile.audio_json.voice_type || voiceScript !== project.profile.audio_json.voice_script ||
+    bgmTrack !== project.profile.audio_json.bgm_track || autoDuck !== project.profile.audio_json.auto_duck;
+  const timelineDisabled = saving || sceneDirty || projectDirty;
+  const moveScene = async (scene: StoredRecord<VideoSceneProfile>, index: number) => {
+    if (!activeScene || timelineDisabled || !canReorder) return;
+    pendingSelection.current = { id: activeScene.id, scenes };
+    if (!await onMoveScene(scene, index)) pendingSelection.current = null;
+    else setTimelineAnnouncement(t("sceneMoved", { title: scene.profile.title, position: index + 1, count: scenes.length }));
+  };
+  const trimScene = (scene: StoredRecord<VideoSceneProfile>, duration: number) => {
+    if (!timelineDisabled && duration !== scene.profile.duration_ds) {
+      void onSaveScene(scene, { duration_ds: duration });
+    }
+  };
 
   return (
     <div className="vs-studio">
@@ -305,6 +345,7 @@ export function StudioTab({
                       : t("noMediaAttached")}
                   </div>
                 </div>
+                {!readOnly && <ClipPicker key={`${activeScene.id}:${activeScene.revision}`} scene={activeScene} library={clipLibrary} disabled={timelineDisabled} onSave={onSaveScene} />}
                 <Field label={`${t("durationLabel")}: ${(durationDs / 10).toFixed(1)}s`} disabled={readOnly}>
                   {(props) => (
                     <input
@@ -509,32 +550,16 @@ export function StudioTab({
               </form>
             )}
 
-            {inspTab === "render" && (
-              <div className="vs-stack">
-                <div className="vs-info-box">
-                  <div className="vs-info-title">{t("renderHistory")}</div>
-                  {renders.length === 0 ? (
-                    <Notice>{t("noRenders")}</Notice>
-                  ) : (
-                    renders.map((r) => (
-                      <div key={r.id} className="vs-render-row">
-                        <div className="num">{r.profile.preset}</div>
-                        <div className="vs-muted num">{r.profile.wiki_path}</div>
-                        <div className="vs-muted num">
-                          sha256:{r.profile.sha256.slice(0, 12)}… ·{" "}
-                          {(r.profile.size_bytes / 1048576).toFixed(1)} MiB
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
+            <div hidden={inspTab !== "render"}>
+              <ExportPanel project={project} scenes={scenes} renders={renders} disabled={timelineDisabled} readOnly={readOnly} />
+            </div>
           </div>
         </aside>
       </div>
 
-      <section className="vs-timeline">
+      <section className="vs-timeline" onKeyDown={(event) => {
+        if ((event.target as HTMLElement).tagName === "BUTTON") event.stopPropagation();
+      }}>
         <div className="vs-timeline-head">
           <span className="vs-chip num">
             {fmtDeciseconds(clock.playheadDs)} / {fmtDeciseconds(clock.totalDs)} · {scenes.length}
@@ -544,33 +569,23 @@ export function StudioTab({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={saving || clock.sceneIdx === 0}
-                onClick={() => {
-                  const a = scenes[clock.sceneIdx];
-                  const b = scenes[clock.sceneIdx - 1];
-                  if (a && b) {
-                    clock.selectScene(clock.sceneIdx - 1);
-                    void onSwapScenes(a, b);
-                  }
-                }}
+                disabled={timelineDisabled || !canReorder || clock.sceneIdx === 0}
+                onClick={() => { if (activeScene) void moveScene(activeScene, clock.sceneIdx - 1); }}
               >
                 {t("moveLeft")}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={saving || clock.sceneIdx >= scenes.length - 1}
-                onClick={() => {
-                  const a = scenes[clock.sceneIdx];
-                  const b = scenes[clock.sceneIdx + 1];
-                  if (a && b) {
-                    clock.selectScene(clock.sceneIdx + 1);
-                    void onSwapScenes(a, b);
-                  }
-                }}
+                disabled={timelineDisabled || !canReorder || clock.sceneIdx >= scenes.length - 1}
+                onClick={() => { if (activeScene) void moveScene(activeScene, clock.sceneIdx + 1); }}
               >
                 {t("moveRight")}
               </Button>
+              {activeScene && <>
+                <Button size="sm" variant="secondary" disabled={timelineDisabled || activeScene.profile.duration_ds <= 15} onClick={() => trimScene(activeScene, clampSceneDuration(activeScene.profile.duration_ds - 5))}>{t("trimShorter")}</Button>
+                <Button size="sm" variant="secondary" disabled={timelineDisabled || activeScene.profile.duration_ds >= 100} onClick={() => trimScene(activeScene, clampSceneDuration(activeScene.profile.duration_ds + 5))}>{t("trimLonger")}</Button>
+              </>}
               {activeScene && (
                 <Button
                   size="sm"
@@ -605,25 +620,11 @@ export function StudioTab({
             </div>
           )}
         </div>
+        {sceneDirty || projectDirty ? <div className="vs-timeline-hint">{t("timelineSaveFirst")}</div> : null}
+        <span className="vs-timeline-status" role="status">{timelineAnnouncement}</span>
         <div className="vs-track-wrap">
           <div className="vs-playhead-needle" style={{ left: `${playheadPct.toFixed(2)}%` }} aria-hidden="true" />
-          <div className="vs-track-lane">
-            {scenes.map((s, idx) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`vs-scene-block ${idx === clock.sceneIdx ? "is-selected" : ""}`}
-                style={{ flex: `${Math.max(15, s.profile.duration_ds)} 0 0` }}
-                onClick={() => clock.selectScene(idx)}
-              >
-                <div className="vs-block-title">{s.profile.title}</div>
-                <div className="vs-block-meta num">
-                  <span>{sceneSourceLabel(s.profile.source, locale)}</span>
-                  <span>{(s.profile.duration_ds / 10).toFixed(1)}s</span>
-                </div>
-              </button>
-            ))}
-          </div>
+          <SceneTimeline scenes={scenes} selectedIndex={clock.sceneIdx} readOnly={readOnly} disabled={timelineDisabled} canReorder={canReorder} onSelect={clock.selectScene} onMove={(scene, index) => void moveScene(scene, index)} onTrim={trimScene} />
         </div>
       </section>
     </div>

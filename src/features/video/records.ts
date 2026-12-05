@@ -301,23 +301,45 @@ export async function setProjectArchived(
   await updateProjectRecord(scope, record, { archived });
 }
 
-export async function swapSceneOrder(
+export function orderProjectScenes(
+  scenes: StoredRecord<VideoSceneProfile>[],
+  order: string[] | null | undefined,
+): StoredRecord<VideoSceneProfile>[] {
+  if (!Array.isArray(order) || order.length === 0) return scenes;
+  const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+  const ordered: StoredRecord<VideoSceneProfile>[] = [];
+  for (const id of order) {
+    const scene = byId.get(id);
+    if (scene) {
+      ordered.push(scene);
+      byId.delete(id);
+    }
+  }
+  for (const scene of scenes) if (byId.has(scene.id)) ordered.push(scene);
+  return ordered;
+}
+export function movedSceneIds(
+  scenes: StoredRecord<VideoSceneProfile>[],
+  sceneId: string,
+  targetIndex: number,
+): string[] | null {
+  const from = scenes.findIndex((scene) => scene.id === sceneId);
+  if (from < 0 || !Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= scenes.length || from === targetIndex) return null;
+  const ids = scenes.map((scene) => scene.id);
+  ids.splice(targetIndex, 0, ids.splice(from, 1)[0]);
+  return ids;
+}
+
+
+export async function moveSceneOrder(
   scope: DisplayScope,
-  a: StoredRecord<VideoSceneProfile>,
-  b: StoredRecord<VideoSceneProfile>,
-): Promise<void> {
-  const call = clientFor(scope);
-  await call("records.update", {
-    table: "video_scenes",
-    record_id: a.id,
-    expected_revision: a.revision,
-    profile: { ...a.profile, sort_order: b.profile.sort_order },
-  });
-  await call("records.update", {
-    table: "video_scenes",
-    record_id: b.id,
-    expected_revision: b.revision,
-    profile: { ...b.profile, sort_order: a.profile.sort_order },
-  });
-  notifyWritten();
+  project: StoredRecord<VideoProjectProfile>,
+  scenes: StoredRecord<VideoSceneProfile>[],
+  sceneId: string,
+  targetIndex: number,
+): Promise<boolean> {
+  const ids = movedSceneIds(scenes, sceneId, targetIndex);
+  if (!ids) return false;
+  await updateProjectRecord(scope, project, { scene_order_json: ids });
+  return true;
 }

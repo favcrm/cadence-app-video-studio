@@ -30,6 +30,7 @@ export interface VideoProjectProfile {
   est_cost_micros: number;
   updated_label: string;
   archived?: boolean;
+  scene_order_json?: string[] | null;
 }
 
 export interface VideoSceneProfile {
@@ -95,6 +96,7 @@ export interface VideoRenderProfile {
   size_bytes: number;
   cost_micros: number;
   rendered_at: string;
+  snapshot_key?: string | null;
 }
 
 export interface AuditEventProfile {
