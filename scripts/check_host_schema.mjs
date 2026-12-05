@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -180,21 +181,25 @@ assert.equal(staleOrder.status, 409, JSON.stringify(staleOrder.body));
 const snapshotKey = "1".repeat(64);
 const projectKey = orderedProject.profile.project_key;
 const timestamp = new Date(2_000 * 1_000).toISOString();
-const exportWrite = await callHost("records.batch", { items: [
-  { table: "video_renders", record_id: snapshotKey, profile: {
-    render_key: snapshotKey, snapshot_key: snapshotKey, project_key: projectKey,
-    tier: "hybrid", preset: "Portrait · 720 × 1280", status: "ready",
-    wiki_path: `users/owner_1/video-exports/${projectKey}/${snapshotKey}.mp4`, sha256: "2".repeat(64),
-    size_bytes: 1_200, cost_micros: 0, rendered_at: timestamp,
-  } },
-  { table: "audit_events", record_id: snapshotKey, profile: {
-    event_key: snapshotKey, project_key: projectKey, event_kind: "render_registered",
-    actor: "owner", summary: "Registered a verified portrait MP4 export.", recorded_at: timestamp,
-  } },
-] });
-assert.equal(exportWrite.status, 200, JSON.stringify(exportWrite.body));
-const exportRead = await callHost("records.show", { table: "video_renders", record_id: snapshotKey });
-assert.equal(exportRead.body.record.profile.snapshot_key, snapshotKey);
+for (const actor of [owner, { id: "owner_2", label: "Second owner" }]) {
+  const wikiPath = `users/${actor.id}/video-exports/${projectKey}/${snapshotKey}.mp4`;
+  const recordId = createHash("sha256").update(wikiPath).digest("hex");
+  const exportWrite = await callHost("records.batch", { items: [
+    { table: "video_renders", record_id: recordId, profile: {
+      render_key: recordId, snapshot_key: snapshotKey, project_key: projectKey,
+      tier: "hybrid", preset: "portrait-720p", status: "ready",
+      wiki_path: wikiPath, sha256: "2".repeat(64), size_bytes: 1_200, cost_micros: 0, rendered_at: timestamp,
+    } },
+    { table: "audit_events", record_id: recordId, profile: {
+      event_key: recordId, project_key: projectKey, event_kind: "render_registered",
+      actor: "owner", summary: "Registered a verified portrait MP4 export.", recorded_at: timestamp,
+    } },
+  ] }, { actor });
+  assert.equal(exportWrite.status, 200, JSON.stringify(exportWrite.body));
+  const exportRead = await callHost("records.show", { table: "video_renders", record_id: recordId }, { actor });
+  assert.equal(exportRead.body.record.profile.wiki_path, wikiPath);
+  assert.equal(exportRead.body.record.profile.snapshot_key, snapshotKey);
+}
 
 // 2. Verify list counts per table
 const counts = {};

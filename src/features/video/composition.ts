@@ -116,11 +116,19 @@ export function drawCompositionFrame(ctx: CanvasRenderingContext2D, composition:
     } finally { ctx.restore(); }
     if (composition.captionStyle !== "off" && scene.caption) {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      const caption = fitText(ctx, scene.caption, 560, 240, 40, composition.captionStyle === "kinetic");
+      const caption = fitText(ctx, scene.caption, 560, 240, 40, true);
       const height = caption.textLines.length * caption.lineHeight + 36;
       const center = composition.captionPosition === "center" ? 640 : composition.captionPosition === "lower" ? 1100 : 1010;
-      ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(60, center - height / 2, 600, height);
-      ctx.fillStyle = "white";
+      if (composition.captionStyle !== "minimal") {
+        ctx.fillStyle = composition.captionStyle === "clean" ? "rgba(255,255,255,0.94)" : "rgba(13,17,23,0.84)";
+        const width = Math.min(600, Math.max(...caption.textLines.map(line => ctx.measureText(line).width)) + 40);
+        ctx.beginPath(); ctx.roundRect(360 - width / 2, center - height / 2, width, height, 16); ctx.fill();
+      } else {
+        ctx.shadowColor = "rgba(0,0,0,0.9)";
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 3;
+      }
+      ctx.fillStyle = composition.captionStyle === "clean" ? "#111827" : "white";
       caption.textLines.forEach((line, i) => ctx.fillText(line, 360, center + (i - (caption.textLines.length - 1) / 2) * caption.lineHeight));
     }
   } finally { ctx.restore(); }

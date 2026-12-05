@@ -115,6 +115,11 @@ export default function VideoStudioScreen() {
     }
   }, [scopeSnap?.scope.installId, scopeSnap?.scope.digest]);
 
+  const refreshRecords = async (table: "projects" | "scenes") => {
+    if (!scopeSnap) return;
+    setDataset(await loadWorkspaceData(scopeSnap.scope, dataset ?? undefined, table));
+  };
+
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -215,7 +220,7 @@ export default function VideoStudioScreen() {
     try {
       await updateProjectRecord(scopeSnap.scope, rec, patch);
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("projects");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save project.");
     } finally {
@@ -232,7 +237,7 @@ export default function VideoStudioScreen() {
     try {
       await setProjectArchived(scopeSnap.scope, rec, archived);
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("projects");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update project status.");
     } finally {
@@ -249,7 +254,7 @@ export default function VideoStudioScreen() {
     try {
       await updateSceneRecord(scopeSnap.scope, rec, patch);
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("scenes");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save scene.");
     } finally {
@@ -263,7 +268,7 @@ export default function VideoStudioScreen() {
     try {
       await addSceneToProject(scopeSnap.scope, projectKey, nextOrder, { title: t("sceneNumber", { number: nextOrder }) });
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("scenes");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add scene.");
     } finally {
@@ -280,7 +285,7 @@ export default function VideoStudioScreen() {
     try {
       await duplicateSceneRecord(scopeSnap.scope, scene, nextOrder);
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("scenes");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to duplicate scene.");
     } finally {
@@ -294,7 +299,7 @@ export default function VideoStudioScreen() {
     try {
       await archiveSceneRecord(scopeSnap.scope, scene);
       setNotice(t("savedNotice"));
-      await reload();
+      await refreshRecords("scenes");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to remove scene.");
     } finally {
@@ -307,7 +312,7 @@ export default function VideoStudioScreen() {
     setSaving(true);
     try {
       const moved = await moveSceneOrder(scopeSnap.scope, selectedProject, projectScenes, scene.id, index);
-      if (moved) await reload();
+      if (moved) await refreshRecords("projects");
       return moved;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to reorder scenes.");

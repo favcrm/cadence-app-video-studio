@@ -551,7 +551,7 @@ export function StudioTab({
             )}
 
             <div hidden={inspTab !== "render"}>
-              <ExportPanel project={project} scenes={scenes} renders={renders} disabled={timelineDisabled} readOnly={readOnly} onSaved={onRefresh} />
+              <ExportPanel project={project} scenes={scenes} renders={renders} disabled={timelineDisabled} readOnly={readOnly} active={inspTab === "render"} onSaved={onRefresh} />
             </div>
           </div>
         </aside>

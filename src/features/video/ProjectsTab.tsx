@@ -2,6 +2,7 @@ import { Button, EmptyState } from "@cadence/screen-ui";
 import { useMemo, useState } from "react";
 import { fmtDeciseconds, type StoredRecord, type VideoProjectProfile, type VideoSceneProfile, type VideoStatus } from "../../domain/video";
 import { useLocale, type LocaleKey } from "./locale";
+import { orderProjectScenes } from "./records";
 
 type ProjectFilter = "all" | VideoStatus | "archived";
 
@@ -47,16 +48,16 @@ export function ProjectsTab({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initialFilter);
   const summaries = useMemo(() => {
-    const byProject = new Map<string, { first: VideoSceneProfile; duration: number; count: number }>();
-    for (const { profile } of scenes) {
-      const summary = byProject.get(profile.project_key);
-      const duration = Math.max(0, profile.duration_ds);
-      if (summary) {
-        summary.duration += duration;
-        summary.count += 1;
-      } else {
-        byProject.set(profile.project_key, { first: profile, duration, count: 1 });
+    const byProject = new Map<string, { scenes: StoredRecord<VideoSceneProfile>[]; duration: number }>();
+    for (const scene of scenes) {
+      const { profile } = scene;
+      let summary = byProject.get(profile.project_key);
+      if (!summary) {
+        summary = { scenes: [], duration: 0 };
+        byProject.set(profile.project_key, summary);
       }
+      summary.scenes.push(scene);
+      summary.duration += Math.max(0, profile.duration_ds);
     }
     return byProject;
   }, [scenes]);
@@ -124,7 +125,7 @@ export function ProjectsTab({
           {filtered.map((project) => {
             const p = project.profile;
             const summary = summaries.get(p.project_key);
-            const first = summary?.first;
+            const first = summary && orderProjectScenes(summary.scenes, p.scene_order_json)[0]?.profile;
             const archived = p.archived === true;
             return (
               <li key={project.id} className="vs-project-tile">

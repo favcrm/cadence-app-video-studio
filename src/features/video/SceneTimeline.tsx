@@ -4,11 +4,25 @@ import { useLocale } from "./locale";
 
 type Scene = StoredRecord<VideoSceneProfile>;
 type Gesture =
-  | { kind: "move"; pointerId: number; scene: Scene; from: number; to: number }
+  | { kind: "move"; pointerId: number; scene: Scene; from: number; to: number; startX: number; startScroll: number }
   | { kind: "trim"; pointerId: number; scene: Scene; startX: number; width: number; duration: number };
 
 export function clampSceneDuration(value: number): number {
   return Math.max(15, Math.min(100, Math.round(value / 5) * 5));
+}
+
+export function sceneDropIndex(from: number, displacement: number, items: ArrayLike<Pick<HTMLElement, "getBoundingClientRect">>): number {
+  if (Math.abs(displacement) < 4) return from;
+  const source = items[from].getBoundingClientRect();
+  const center = source.left + source.width / 2 + displacement;
+  let to = from;
+  const step = displacement > 0 ? 1 : -1;
+  for (let i = from + step; i >= 0 && i < items.length; i += step) {
+    const bounds = items[i].getBoundingClientRect();
+    if (step > 0 ? center < bounds.left + bounds.width / 2 : center > bounds.left + bounds.width / 2) break;
+    to = i;
+  }
+  return to;
 }
 
 interface Props {
@@ -60,15 +74,14 @@ export function SceneTimeline({ scenes, selectedIndex, readOnly, disabled, canRe
     } else {
       const items = lane.current?.querySelectorAll<HTMLElement>("[data-scene-index]");
       if (!items?.length) return;
-      const rect = lane.current!.getBoundingClientRect();
-      if (event.clientX < rect.left + 30) lane.current!.scrollLeft -= 12;
-      if (event.clientX > rect.right - 30) lane.current!.scrollLeft += 12;
-      let to = items.length - 1;
-      for (const item of items) {
-        const bounds = item.getBoundingClientRect();
-        if (event.clientX < bounds.left + bounds.width / 2) { to = Number(item.dataset.sceneIndex); break; }
+      const displacement = event.clientX - current.startX;
+      if (Math.abs(displacement) >= 4) {
+        const rect = lane.current!.getBoundingClientRect();
+        if (event.clientX < rect.left + 30) lane.current!.scrollLeft -= 12;
+        if (event.clientX > rect.right - 30) lane.current!.scrollLeft += 12;
       }
-      next = { ...current, to };
+      const to = sceneDropIndex(current.from, displacement + lane.current!.scrollLeft - current.startScroll, items);
+      next = { ...current, to: Math.abs(displacement) < 4 ? current.from : to };
     }
     gesture.current = next;
     setPreview(next);
@@ -101,7 +114,7 @@ export function SceneTimeline({ scenes, selectedIndex, readOnly, disabled, canRe
                 <span className="vs-block-meta num"><span>{sceneSourceLabel(scene.profile.source, locale)}</span><span>{(trimmed / 10).toFixed(1)}s</span></span>
               </button>
               {!readOnly && <>
-                <button type="button" className="vs-drag-handle" disabled={disabled || !canReorder} aria-label={t("reorderScene", { title: scene.profile.title })} title={t("reorderScene", { title: scene.profile.title })} onPointerDown={(event) => begin(event, { kind: "move", pointerId: event.pointerId, scene, from: index, to: index })} {...pointerProps}>⋮⋮</button>
+                <button type="button" className="vs-drag-handle" disabled={disabled || !canReorder} aria-label={t("reorderScene", { title: scene.profile.title })} title={t("reorderScene", { title: scene.profile.title })} onPointerDown={(event) => begin(event, { kind: "move", pointerId: event.pointerId, scene, from: index, to: index, startX: event.clientX, startScroll: lane.current!.scrollLeft })} {...pointerProps}>⋮⋮</button>
                 <button type="button" className="vs-trim-handle" disabled={disabled} aria-label={t("trimScene", { title: scene.profile.title })} title={t("trimScene", { title: scene.profile.title })} onPointerDown={(event) => begin(event, { kind: "trim", pointerId: event.pointerId, scene, startX: event.clientX, width: event.currentTarget.parentElement!.getBoundingClientRect().width, duration: scene.profile.duration_ds })} {...pointerProps}>│</button>
               </>}
             </div>
