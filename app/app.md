@@ -14,7 +14,7 @@ listing:
   icon: assets/video-studio.svg
   publisher:
     name: Cadence
-  about: Video Studio turns prompts, HyperFrames motion templates, and Social Content drafts into multi-scene short-form video storyboards. Edit scenes, timing, zh-HK/EN captions, and audio tracks in a compact storyboard workbench; share Workspace Brand Kits (global/brands) with Social Content; preview and quick-edit directly in Chat Canvas; and keep all rendered MP4 custody pointers verified in Workspace Files.
+  about: Video Studio turns prompts, motion templates, and Social Content drafts into multi-scene short-form video storyboards. Edit scenes, timing, zh-HK/EN captions, and audio tracks in a compact storyboard workbench; share Workspace Brand Kits (global/brands) with Social Content; preview and quick-edit directly in Chat Canvas; and keep all rendered MP4 custody pointers verified in Workspace Files.
   can:
     - Author and edit multi-scene storyboards in 9:16, 16:9, and 1:1 formats
     - Share Workspace Brand Kits (global/brands) and guardrails with Social Content
@@ -31,7 +31,7 @@ listing:
     zh-TW:
       title: 影片工作室
       tagline: 以分鏡與品牌規範生成及剪輯短片，支援畫布即時預覽與微調
-      summary: 將提示詞、HyperFrames 動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
+      summary: 將提示詞、動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
   changes:
     - version: '0.2.3'
       notes:
@@ -80,8 +80,9 @@ the same `{ kind: "shared" }` Wiki ACLs as Social Content.
 
 ## Assistant, MCP & CLI Access
 
-Bundled skills under `app/skills/` (`video-director`, `storyboard-editor`,
-`hyperframes-template`, `video-render-handoff`) are automatically exposed via
-`app_skill`, `workspace_app_skill`, and CLI `app_skill`. Storyboard reads and
-writes use `records.*` (`screen-records.v1`) and `brands.list` / `brands.show`,
-followed by `canvas_open` (`app: "video-studio"`, `view: "project"`, `params: { id }`).
+The app bundle owns the `storyboard-editor` skill and its shared record actions.
+Use `app_describe` and `app_skill` in Chat or Workspace MCP, or `cadence app describe`
+and `cadence app skill` in the hosted CLI. Call the same declared `records.*` operations
+with `app_call` or `cadence app call`. Video records keep their owner-only access rules,
+and writes through these interfaces are staged for owner approval. Chat alone can open
+a saved project directly in Canvas.

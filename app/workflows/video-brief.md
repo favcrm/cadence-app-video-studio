@@ -22,7 +22,7 @@ FORMAT: {{format}}
 
 Follow `rubrics/video-brand-policy.md`: keep the Scene 1 hook concise (at most 40 characters)
 and captions scannable (at most 90 characters per scene), suggest whether each scene fits
-HyperFrames motion graphics or cinematic B-roll, include decisecond durations (`duration_ds`),
+motion graphics or cinematic B-roll, include decisecond durations (`duration_ds`),
 and avoid unverified superlatives or invented metrics. Do not claim any video was rendered or published.
 
 Return only the brief as one text/plain artifact through the authenticated
