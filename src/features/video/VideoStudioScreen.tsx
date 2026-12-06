@@ -459,6 +459,7 @@ export default function VideoStudioScreen() {
                 scenes={dataset.scenes}
                 initialFilter={(routeParams.status as "all" | VideoStatus) || "all"}
                 readOnly={effectiveReadOnly}
+                canLaunchEditor={!effectiveReadOnly && surfaceRole === "primary"}
                 saving={saving}
                 resumeProject={recentDraft}
                 onOpenProject={(key) => void handleOpenProject(key)}

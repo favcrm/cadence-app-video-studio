@@ -16,8 +16,8 @@
     {
       "name": "client.js",
       "media_type": "text/javascript",
-      "size": 1140163,
-      "sha256": "sha256:7a683dd3834b1148a42bb36a20ab8baea71b47e4fc20c3a4719241eb4e7a1f10"
+      "size": 1141746,
+      "sha256": "sha256:8f55f14451ee99fb143f3d7f276c6be56768230d8b971e0dbd9b1dbab428f9e7"
     },
     {
       "name": "video-studio.css",
@@ -27,7 +27,7 @@
     }
   ],
   "provenance": {
-    "source_digest": "sha256:0f54a52a92a9ce8b895aa0b6188704204b1306f0348b1c385aea01526566eef4",
+    "source_digest": "sha256:b46bcb4e5708af489dcf104b4b0c18fdc918af7b9965b3b6a677cdd8c64af26d",
     "sdk_digest": "sha256:fd65c974511e63b3996e9fa7e438fb4e39df5f508d11636116ef150fcc123e35",
     "toolchain_digest": "sha256:e21cfc8222db408abe6ba5a482520639d9cf4b96481c19aff4b4246af8a65e42"
   },

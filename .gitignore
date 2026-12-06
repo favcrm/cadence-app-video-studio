@@ -9,3 +9,6 @@ coverage/
 .env.*
 !.env.example
 *.log
+editor/deployment/.cloudflare/
+editor/deployment/.dev.vars
+editor/deployment/.dev.vars.*

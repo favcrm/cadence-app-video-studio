@@ -26,12 +26,25 @@ Open the URL printed by the command. Use a project directory with an `index.html
 composition and locally available assets. Edits save to that directory and
 remain editable after restart. Make a copy before editing an original.
 
-The editor binds to loopback and is for a single trusted local operator. Do not
-proxy it onto the network. It cannot open private Cadence projects or export
-video yet; the installed app's storyboard, agent tools, and export stay
-unchanged. The upstream editor and server are reused under Apache-2.0. Local
-branding and integration modifications are in `editor/`; the editor serves
-the original license at `/third-party-license`.
+The local editor binds to loopback. Use it only as a trusted local operator;
+do not proxy the local mode onto the network. The upstream editor and server
+are reused under Apache-2.0. The editor serves the original license at
+`/third-party-license`.
+
+## Run the workspace editor
+
+Build as above. Run `pnpm start:hosted` with the exact `BOARD_ORIGIN` and a
+different `EDITOR_ORIGIN`. Set `EDITOR_SERVICE_SECRET` to the secret provisioned
+as `VIDEO_EDITOR_SERVICE_TOKEN` on that board. A trusted HTTPS ingress must
+preserve the editor host when forwarding to `127.0.0.1:$PORT` (default `34891`).
+Do not expose the local mode or the browser editing cache as file storage.
+
+The workspace owner launches through
+`/api/apps/<install_id>/editor/<project_record_id>` on the board. The link
+opens only the selected project. On first open, copy and timing are seeded
+from the storyboard; later opens restore the saved private revision. The
+original storyboard and its Chat, MCP, and CLI contracts are unchanged.
+The workspace editor does not replace the installed app's MP4 export.
 
 ## Local Checks
 

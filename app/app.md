@@ -1,7 +1,7 @@
 ---
 app: video-studio
 title: Video Studio
-version: '0.4.2'
+version: '0.5.0'
 summary: Storyboard and scene video studio for AI Reels, brand-safe captions, animated playback, default-model AI clip insertion, and R2 media pointers.
 needs:
   connections: []
@@ -33,6 +33,10 @@ listing:
       tagline: 以分鏡與品牌規範生成及剪輯短片，支援畫布即時預覽與微調
       summary: 將提示詞、動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
   changes:
+    - version: '0.5.0'
+      notes:
+        - Open an editable project in the full video editor from Projects when enabled for the workspace
+        - Keep storyboard and MP4 export available in the existing workbench
     - version: '0.4.2'
       notes:
         - Use the same scene timing for the playable portrait preview and the downloaded MP4
@@ -51,9 +55,6 @@ listing:
         - Open Video Studio to a portrait-first Projects gallery with templates, blank projects, and recent drafts
         - Import an editable storyboard from an assigned ticket as a private project draft
         - Use shared storyboard tools across Chat, Workspace MCP, and the hosted CLI
-    - version: '0.2.3'
-      notes:
-        - Declare media.artifact.read so generated video clips stream directly into the preview player
 ---
 
 # Video Studio
