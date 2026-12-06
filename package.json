@@ -18,6 +18,7 @@
   "dependencies": {
     "@cadence/app-kit": "file:app-kit",
     "@cadence/screen-ui": "file:.cadence-ui/cadence-screen-ui-1.0.0.tgz",
+    "@hyperframes/core": "0.10.15",
     "@hugeicons/core-free-icons": "4.3.0",
     "@hugeicons/react": "1.1.10",
     "mediabunny": "1.66.5",

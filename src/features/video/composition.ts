@@ -2,6 +2,7 @@ import {
   BufferTarget, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output,
 } from "mediabunny";
 import { isMediaArtifactRef, type CaptionPos, type CaptionStyle, type SceneMotion, type StoredRecord, type VideoProjectProfile, type VideoSceneProfile } from "../../domain/video";
+import { openRenderTimeline, type RenderTimeline } from "./renderTimeline";
 
 export const COMPOSITION_FPS = 30;
 export const COMPOSITION_WIDTH = 720;
@@ -52,7 +53,7 @@ export function createComposition(project: StoredRecord<VideoProjectProfile>, or
   });
   if (totalFrames > MAX_FRAMES) throw new Error("Export is limited to 60 seconds.");
   // The renderer changed: keep earlier MP4s downloadable without treating them as the current edit.
-  const key = JSON.stringify(["portrait-v2", project.id, project.revision, scenes.map(s => [s.id, s.revision])]);
+  const key = JSON.stringify(["portrait-v3", project.id, project.revision, scenes.map(s => [s.id, s.revision])]);
   return Object.freeze({ key, projectId: project.id, projectRevision: project.revision, fps: COMPOSITION_FPS, totalFrames, brand: p.brand_slug, captionStyle: p.caption_style, captionPosition: p.caption_pos, scenes: Object.freeze(scenes) });
 }
 
@@ -114,11 +115,10 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number, hei
 }
 
 /** Paint a single frame in the same logical coordinate system for preview and export. */
-export function drawCompositionFrame(ctx: CanvasRenderingContext2D, composition: Composition, frame: number, image?: CompositionImage): void {
-  if (!Number.isInteger(frame) || frame < 0 || frame >= composition.totalFrames) throw new Error("Frame is outside the composition.");
-  const scene = composition.scenes.find(s => frame >= s.startFrame && frame < s.startFrame + s.frames)!;
+export function drawCompositionFrame(ctx: CanvasRenderingContext2D, composition: Composition, sceneIndex: number, sceneFrame: number, image?: CompositionImage): void {
+  const scene = composition.scenes[sceneIndex]!;
   if (scene.mediaRef && !image) throw new Error("The approved clip frame is unavailable.");
-  const progress = (frame - scene.startFrame) / scene.frames;
+  const progress = sceneFrame / scene.frames;
   ctx.save();
   try {
     ctx.scale(ctx.canvas.width / COMPOSITION_WIDTH, ctx.canvas.height / COMPOSITION_HEIGHT);
@@ -163,6 +163,7 @@ export function drawCompositionFrame(ctx: CanvasRenderingContext2D, composition:
 }
 
 export type CompositionMediaResolver = (mediaRef: string) => Promise<Blob | null>;
+interface VideoInput { video: HTMLVideoElement; url: string; image?: CompositionImage }
 export interface RenderOptions { signal?: AbortSignal; onProgress?: (completedFrames: number, totalFrames: number) => void; }
 
 function waitForVideo(video: HTMLVideoElement, event: "loadeddata" | "seeked", signal?: AbortSignal): Promise<void> {
@@ -196,7 +197,7 @@ export async function renderComposition(composition: Composition, resolveBlob: C
   if (typeof VideoEncoder === "undefined" || !(await VideoEncoder.isConfigSupported(config)).supported) {
     throw new Error("This browser cannot encode H.264 video at 720 × 1280.");
   }
-  const inputs = new Map<string, { video: HTMLVideoElement; url: string }>();
+  const inputs = new Map<string, VideoInput>();
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
   const source = new EncodedVideoPacketSource("avc");
@@ -204,6 +205,7 @@ export async function renderComposition(composition: Composition, resolveBlob: C
   let error: unknown;
   let written = Promise.resolve();
   let started = false;
+  let timeline: RenderTimeline | undefined;
   try {
     let inputBytes = 0;
     for (const scene of composition.scenes) {
@@ -218,12 +220,17 @@ export async function renderComposition(composition: Composition, resolveBlob: C
       if (hash !== ref.slice(ref.lastIndexOf(".") + 1)) throw new Error("An approved media clip failed its integrity check.");
       const video = document.createElement("video");
       const url = URL.createObjectURL(blob);
-      inputs.set(ref, { video, url });
+      const input: VideoInput = { video, url };
+      inputs.set(ref, input);
       video.preload = "auto";
       video.muted = true;
       const loaded = waitForVideo(video, "loadeddata", signal);
       video.src = url;
       await loaded;
+      input.image = {
+        width: video.videoWidth, height: video.videoHeight,
+        draw: (context, x, y, width, height) => context.drawImage(video, x, y, width, height),
+      };
     }
     for (const scene of composition.scenes) {
       const clip = scene.mediaRef ? inputs.get(scene.mediaRef)?.video : undefined;
@@ -236,6 +243,7 @@ export async function renderComposition(composition: Composition, resolveBlob: C
     canvas.height = COMPOSITION_HEIGHT;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas rendering is unavailable in this browser.");
+    timeline = await openRenderTimeline(composition, signal);
     output.addVideoTrack(source, { frameRate: COMPOSITION_FPS });
     await output.start();
     started = true;
@@ -247,34 +255,26 @@ export async function renderComposition(composition: Composition, resolveBlob: C
       },
     });
     encoder.configure(config);
-    for (const scene of composition.scenes) {
-      const video = scene.mediaRef ? inputs.get(scene.mediaRef)?.video : undefined;
-      const image = video ? {
-        width: video.videoWidth, height: video.videoHeight,
-        draw: (context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
-          context.drawImage(video, x, y, w, h);
-        },
-      } : undefined;
-      for (let i = 0; i < scene.frames; i++) {
-        signal?.throwIfAborted();
-        if (error) throw error;
-        if (video) {
-          const time = (i + 0.25) / COMPOSITION_FPS;
-          if (Math.abs(video.currentTime - time) > 0.000001) {
-            const sought = waitForVideo(video, "seeked", signal);
-            video.currentTime = time;
-            await sought;
-          }
+    for (let frame = 0; frame < composition.totalFrames; frame++) {
+      if (error) throw error;
+      const { sceneIndex, sceneFrame } = await timeline.seek(frame);
+      const ref = composition.scenes[sceneIndex]!.mediaRef;
+      const input = ref ? inputs.get(ref) : undefined;
+      if (input) {
+        const time = (sceneFrame + 0.25) / COMPOSITION_FPS;
+        if (Math.abs(input.video.currentTime - time) > 0.000001) {
+          const sought = waitForVideo(input.video, "seeked", signal);
+          input.video.currentTime = time;
+          await sought;
         }
-        const frame = scene.startFrame + i;
-        drawCompositionFrame(ctx, composition, frame, image);
-        const timestamp = Math.round(frame * 1e6 / COMPOSITION_FPS);
-        const sample = new VideoFrame(canvas, { timestamp, duration: Math.round((frame + 1) * 1e6 / COMPOSITION_FPS) - timestamp });
-        try { encoder.encode(sample, { keyFrame: frame % (2 * COMPOSITION_FPS) === 0 }); }
-        finally { sample.close(); }
-        if (encoder.encodeQueueSize >= 8) { await encoder.flush(); await written; }
-        options.onProgress?.(frame + 1, composition.totalFrames);
       }
+      drawCompositionFrame(ctx, composition, sceneIndex, sceneFrame, input?.image);
+      const timestamp = Math.round(frame * 1e6 / COMPOSITION_FPS);
+      const sample = new VideoFrame(canvas, { timestamp, duration: Math.round((frame + 1) * 1e6 / COMPOSITION_FPS) - timestamp });
+      try { encoder.encode(sample, { keyFrame: frame % (2 * COMPOSITION_FPS) === 0 }); }
+      finally { sample.close(); }
+      if (encoder.encodeQueueSize >= 8) { await encoder.flush(); await written; }
+      options.onProgress?.(frame + 1, composition.totalFrames);
     }
     await encoder.flush();
     await written;
@@ -284,6 +284,7 @@ export async function renderComposition(composition: Composition, resolveBlob: C
     if (!target.buffer || target.buffer.byteLength > MAX_RENDER_BYTES) throw new Error("The MP4 exceeds the 15 MiB storage limit. Shorten the project and try again.");
     return new Blob([target.buffer], { type: "video/mp4" });
   } finally {
+    timeline?.close();
     if (encoder && encoder.state !== "closed") encoder.close();
     await written;
     if (started) await output.cancel();
