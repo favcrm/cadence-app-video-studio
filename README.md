@@ -10,6 +10,29 @@ AI-first Storyboard & Scene Video Editor for Cadence workspaces (`AOS-847`).
 - **Chat Canvas (`canvas_open`):** Declares `project` and `library` views so agents can open live preview and quick inline hook/caption/duration edits beside Home Chat.
 - **Agent Chat UI, MCP, and CLI:** The bundled `storyboard-editor` skill uses the host's existing `app_describe`, `app_skill`, and `app_call` tools. List and inspect projects, stage a new storyboard, or propose revision-checked scene edits. The hosted CLI exposes the same operations as `cadence app describe`, `cadence app skill`, and `cadence app call`.
 
+## Run the video editor locally
+
+The separate editor uses the real timeline, canvas, and inspector. It does not
+ship inside the Cadence screen bundle. Start it with Node 22 and pnpm:
+
+```sh
+cd editor
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+pnpm start /path/to/project
+```
+
+Open the URL printed by the command. Use a project directory with an `index.html`
+composition and locally available assets. Edits save to that directory and
+remain editable after restart. Make a copy before editing an original.
+
+The editor binds to loopback and is for a single trusted local operator. Do not
+proxy it onto the network. It cannot open private Cadence projects or export
+video yet; the installed app's storyboard, agent tools, and export stay
+unchanged. The upstream editor and server are reused under Apache-2.0. Local
+branding and integration modifications are in `editor/`; the editor serves
+the original license at `/third-party-license`.
+
 ## Local Checks
 
 ```sh
