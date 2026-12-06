@@ -51,7 +51,8 @@ export function createComposition(project: StoredRecord<VideoProjectProfile>, or
     return result;
   });
   if (totalFrames > MAX_FRAMES) throw new Error("Export is limited to 60 seconds.");
-  const key = JSON.stringify(["portrait-v1", project.id, project.revision, scenes.map(s => [s.id, s.revision])]);
+  // The renderer changed: keep earlier MP4s downloadable without treating them as the current edit.
+  const key = JSON.stringify(["portrait-v2", project.id, project.revision, scenes.map(s => [s.id, s.revision])]);
   return Object.freeze({ key, projectId: project.id, projectRevision: project.revision, fps: COMPOSITION_FPS, totalFrames, brand: p.brand_slug, captionStyle: p.caption_style, captionPosition: p.caption_pos, scenes: Object.freeze(scenes) });
 }
 
@@ -61,16 +62,43 @@ export interface CompositionImage {
   draw: (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number) => void;
 }
 
-function lines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+const graphemes = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  : null;
+
+function lines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] | null {
   const result: string[] = [];
-  for (const paragraph of text.split("\n")) {
+  for (const paragraph of text.split(/\r\n?|\n/u)) {
     let line = "";
-    for (const character of paragraph) {
-      const next = line + character;
-      if (line && ctx.measureText(next).width > maxWidth) { result.push(line.trim()); line = character.trimStart(); }
-      else line = next;
+    for (const [chunk] of paragraph.matchAll(/\s*\S+/gu)) {
+      if (line) {
+        const next = line + chunk;
+        if (ctx.measureText(next).width <= maxWidth) {
+          line = next;
+          continue;
+        }
+        result.push(line);
+        line = "";
+      }
+      const word = chunk.trimStart();
+      if (ctx.measureText(word).width <= maxWidth) {
+        line = word;
+        continue;
+      }
+      // Unspaced text and genuinely overlong words can break only between graphemes.
+      if (!graphemes) return null;
+      for (const { segment } of graphemes.segment(word)) {
+        const next = line + segment;
+        if (ctx.measureText(next).width <= maxWidth) {
+          line = next;
+        } else {
+          if (!line || ctx.measureText(segment).width > maxWidth) return null;
+          result.push(line);
+          line = segment;
+        }
+      }
     }
-    result.push(line.trim());
+    result.push(line);
   }
   return result;
 }
@@ -80,7 +108,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number, hei
     ctx.font = `${bold ? "bold " : ""}${size}px sans-serif`;
     const textLines = lines(ctx, text, width);
     const lineHeight = size * 1.25;
-    if (textLines.length * lineHeight <= height) return { textLines, lineHeight };
+    if (textLines && textLines.length * lineHeight <= height) return { textLines, lineHeight };
   }
   throw new Error("Scene text has too many lines to fit the portrait frame.");
 }

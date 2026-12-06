@@ -3,7 +3,7 @@ import { channel } from "../../src/bridge/channel.ts";
 import { bindBridgeScope } from "../../src/bridge/scope.ts";
 import { moveSceneOrder, movedSceneIds, orderProjectScenes } from "../../src/features/video/records.ts";
 import { clampSceneDuration, sceneDropIndex } from "../../src/features/video/SceneTimeline.tsx";
-import { drawCompositionFrame } from "../../src/features/video/composition.ts";
+import { createComposition, drawCompositionFrame } from "../../src/features/video/composition.ts";
 
 const scenes = ["a", "b", "c", "d"].map((id, index) => ({ id, revision: 1, profile: { sort_order: index + 1 } }));
 const project = { id: "project", revision: 7, profile: { title: "Draft" } };
@@ -18,6 +18,20 @@ function bindTestScope() {
 }
 afterEach(() => bindBridgeScope(channel.bridge));
 
+function drawCaption(caption, captionStyle, measure = value => value.length * 20) {
+  const fills = [], text = [];
+  const ctx = {
+    canvas: { width: 720, height: 1280 }, fillStyle: "", shadowColor: "", shadowBlur: 0, shadowOffsetY: 0,
+    save() {}, restore() {}, scale() {}, translate() {}, beginPath() {}, rect() {}, clip() {}, roundRect() {},
+    fill() { fills.push(this.fillStyle); }, fillRect() {}, measureText(value) { return { width: measure(value) }; },
+    fillText(value) { text.push({ value, color: this.fillStyle, shadow: this.shadowColor }); },
+    createLinearGradient() { return { addColorStop() {} }; }, strokeRect() {},
+  };
+  const composition = { totalFrames: 1, captionStyle, captionPosition: "center", scenes: [{ startFrame: 0, frames: 1, motion: "static", art: "kinetic", hook: "", caption, mediaRef: null }] };
+  drawCompositionFrame(ctx, composition, 0);
+  return { fills, text: text.slice(1) };
+}
+
 describe("scene timeline", () => {
   test("dragging from an off-center handle crosses other tile centers, not pointer positions", () => {
     const tiles = [0, 100, 250, 350].map((left, i) => ({ getBoundingClientRect: () => ({ left, width: i === 1 ? 150 : 100 }) }));
@@ -31,21 +45,26 @@ describe("scene timeline", () => {
   });
 
   test("export renders clean and minimal caption appearances distinctly", () => {
-    const draw = (captionStyle) => {
-      const fills = [], text = [];
-      const ctx = {
-        canvas: { width: 720, height: 1280 }, fillStyle: "", shadowColor: "", shadowBlur: 0, shadowOffsetY: 0,
-        save() {}, restore() {}, scale() {}, translate() {}, beginPath() {}, rect() {}, clip() {}, roundRect() {},
-        fill() { fills.push(this.fillStyle); }, fillRect() {}, measureText(value) { return { width: value.length * 20 }; },
-        fillText(value) { text.push({ value, color: this.fillStyle, shadow: this.shadowColor }); },
-        createLinearGradient() { return { addColorStop() {} }; }, strokeRect() {},
-      };
-      const composition = { totalFrames: 1, captionStyle, captionPosition: "center", scenes: [{ startFrame: 0, frames: 1, motion: "static", art: "kinetic", hook: "Hook", caption: "Caption", mediaRef: null }] };
-      drawCompositionFrame(ctx, composition, 0);
-      return { fills, caption: text.at(-1) };
-    };
-    expect(draw("clean")).toEqual({ fills: ["rgba(255,255,255,0.94)"], caption: { value: "Caption", color: "#111827", shadow: "" } });
-    expect(draw("minimal")).toEqual({ fills: [], caption: { value: "Caption", color: "white", shadow: "rgba(0,0,0,0.9)" } });
+    expect(drawCaption("Caption", "clean")).toEqual({ fills: ["rgba(255,255,255,0.94)"], text: [{ value: "Caption", color: "#111827", shadow: "" }] });
+    expect(drawCaption("Caption", "minimal")).toEqual({ fills: [], text: [{ value: "Caption", color: "white", shadow: "rgba(0,0,0,0.9)" }] });
+  });
+
+  test("export moves a whole caption word to the next line before splitting it", () => {
+    const { text } = drawCaption("Edited in the live Demo editor", "minimal");
+    expect(text.map(({ value }) => value)).toEqual(["Edited in the live Demo", "editor"]);
+  });
+
+  test("export wraps unspaced text without splitting emoji and preserves hard breaks", () => {
+    const measure = value => Array.from(value.replaceAll("👩‍💻", "X")).length * 140;
+    const { text } = drawCaption("甲乙丙👩‍💻丁\r\n\n終", "minimal", measure);
+    expect(text.map(({ value }) => value)).toEqual(["甲乙丙👩‍💻", "丁", "", "終"]);
+  });
+
+  test("re-exporting a saved project does not reuse an MP4 rendered with the old wrapping", () => {
+    const savedProject = { id: "project", revision: 7, profile: { project_key: "project", aspect: "9:16", audio_json: { bgm_track: "None", voice_script: "" } } };
+    const scene = { id: "scene", revision: 2, profile: { project_key: "project", title: "Scene", duration_ds: 20, transition: "Cut", motion: "static", source: "HyperFrames", art_kind: "card", hook: "", caption: "Edited in the live Demo editor" } };
+    const legacyKey = JSON.stringify(["portrait-v1", "project", 7, [["scene", 2]]]);
+    expect(createComposition(savedProject, [scene]).key).not.toBe(legacyKey);
   });
 
   test("moves across multiple scenes and ignores missing IDs and same-position drops", () => {
