@@ -246,7 +246,9 @@ for (const path of files(join(root, "src"))) {
   function visit(node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
       const name = node.moduleSpecifier.text;
-      if (!allowed.has(name)) {
+      // Only the prebuilt offline browser runtime, only behind the isolated adapter.
+      const renderer = name === "@hyperframes/core/runtime-script" && path === join(root, "src/features/video/renderTimeline.ts");
+      if (!renderer && !allowed.has(name)) {
         if (!name.startsWith(".")) fail(`Host-private/unlisted import: ${name}`);
         const target = resolve(path, "..", name);
         if (!target.startsWith(join(root, "src") + "/")) {

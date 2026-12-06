@@ -74,6 +74,7 @@ const { default: react } = await import(
 const operations = operationInventory();
 const out = join(root, "app/screens/video-studio");
 mkdirSync(out, { recursive: true });
+const rendererLicense = readFileSync(join(root, "node_modules/@hyperframes/core/LICENSE"), "utf8");
 
 const globals = {
   react: "CadenceVideoStudioRuntime.React",
@@ -131,6 +132,7 @@ for (const runtime of [true, false]) {
             );
           }
           const chunk = chunks[0];
+          if (!runtime) chunk.code = `/*! HyperFrames browser runtime (HeyGen) — Apache-2.0\n${rendererLicense}*/\n${chunk.code}`;
           const ids = [...this.getModuleIds()];
           const framework = ids.filter((id) =>
             /\/node_modules\/(react|react-dom|scheduler)\//.test(id),

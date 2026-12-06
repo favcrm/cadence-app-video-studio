@@ -28,7 +28,7 @@ function drawCaption(caption, captionStyle, measure = value => value.length * 20
     createLinearGradient() { return { addColorStop() {} }; }, strokeRect() {},
   };
   const composition = { totalFrames: 1, captionStyle, captionPosition: "center", scenes: [{ startFrame: 0, frames: 1, motion: "static", art: "kinetic", hook: "", caption, mediaRef: null }] };
-  drawCompositionFrame(ctx, composition, 0);
+  drawCompositionFrame(ctx, composition, 0, 0);
   return { fills, text: text.slice(1) };
 }
 
@@ -60,11 +60,13 @@ describe("scene timeline", () => {
     expect(text.map(({ value }) => value)).toEqual(["甲乙丙👩‍💻", "丁", "", "終"]);
   });
 
-  test("re-exporting a saved project does not reuse an MP4 rendered with the old wrapping", () => {
+  test("re-exporting a saved project does not reuse output from the previous renderer", () => {
     const savedProject = { id: "project", revision: 7, profile: { project_key: "project", aspect: "9:16", audio_json: { bgm_track: "None", voice_script: "" } } };
     const scene = { id: "scene", revision: 2, profile: { project_key: "project", title: "Scene", duration_ds: 20, transition: "Cut", motion: "static", source: "HyperFrames", art_kind: "card", hook: "", caption: "Edited in the live Demo editor" } };
-    const legacyKey = JSON.stringify(["portrait-v1", "project", 7, [["scene", 2]]]);
-    expect(createComposition(savedProject, [scene]).key).not.toBe(legacyKey);
+    for (const version of ["portrait-v1", "portrait-v2"]) {
+      expect(createComposition(savedProject, [scene]).key)
+        .not.toBe(JSON.stringify([version, "project", 7, [["scene", 2]]]));
+    }
   });
 
   test("moves across multiple scenes and ignores missing IDs and same-position drops", () => {
