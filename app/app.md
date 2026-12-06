@@ -55,9 +55,6 @@ listing:
         - Open Video Studio to a portrait-first Projects gallery with templates, blank projects, and recent drafts
         - Import an editable storyboard from an assigned ticket as a private project draft
         - Use shared storyboard tools across Chat, Workspace MCP, and the hosted CLI
-    - version: '0.2.3'
-      notes:
-        - Declare media.artifact.read so generated video clips stream directly into the preview player
 ---
 
 # Video Studio
