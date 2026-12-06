@@ -1,0 +1,26 @@
+{
+  "name": "video-studio-editor",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.22.0" },
+  "scripts": {
+    "build": "vite build",
+    "start": "node server.mjs",
+    "test": "node --test server.test.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.6",
+    "@hyperframes/core": "0.10.15",
+    "@hyperframes/lint": "0.10.15",
+    "@hyperframes/studio": "0.10.15",
+    "@hyperframes/studio-server": "0.10.15",
+    "gsap": "3.15.0",
+    "hono": "4.13.16",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zustand": "5.0.12"
+  },
+  "devDependencies": {
+    "vite": "8.2.2"
+  }
+}
