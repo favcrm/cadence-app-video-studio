@@ -1,6 +1,7 @@
-import { Button, EmptyState } from "@cadence/screen-ui";
-import { useMemo, useState } from "react";
+import { Button, EmptyState, ErrorNotice } from "@cadence/screen-ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtDeciseconds, type StoredRecord, type VideoProjectProfile, type VideoSceneProfile, type VideoStatus } from "../../domain/video";
+import { requestEditorLaunch } from "./editorLaunch";
 import { useLocale, type LocaleKey } from "./locale";
 import { orderProjectScenes } from "./records";
 
@@ -20,6 +21,7 @@ interface ProjectsTabProps {
   scenes: StoredRecord<VideoSceneProfile>[];
   initialFilter?: ProjectFilter;
   readOnly?: boolean;
+  canLaunchEditor?: boolean;
   saving?: boolean;
   resumeProject?: ListedProject;
   onOpenProject: (projectKey: string) => void;
@@ -36,6 +38,7 @@ export function ProjectsTab({
   scenes,
   initialFilter = "all",
   readOnly = false,
+  canLaunchEditor = false,
   saving = false,
   resumeProject,
   onOpenProject,
@@ -47,6 +50,35 @@ export function ProjectsTab({
   const { t } = useLocale();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initialFilter);
+  const launchScope = useRef<AbortController | null>(null);
+  const [editorAvailable, setEditorAvailable] = useState(false);
+  const [launching, setLaunching] = useState(false);
+  const [launchFailed, setLaunchFailed] = useState(false);
+  useEffect(() => {
+    if (!canLaunchEditor) return;
+    const controller = new AbortController();
+    launchScope.current = controller;
+    void requestEditorLaunch(null, controller.signal).then((ok) => {
+      if (!controller.signal.aborted) setEditorAvailable(ok);
+    });
+    return () => {
+      controller.abort();
+      launchScope.current = null;
+      setEditorAvailable(false);
+      setLaunching(false);
+      setLaunchFailed(false);
+    };
+  }, [canLaunchEditor]);
+  const launchEditor = async (id: string) => {
+    const signal = launchScope.current?.signal;
+    if (!signal || launching) return;
+    setLaunching(true);
+    setLaunchFailed(false);
+    const ok = await requestEditorLaunch(id, signal);
+    if (signal.aborted) return;
+    setLaunching(false);
+    setLaunchFailed(!ok);
+  };
   const summaries = useMemo(() => {
     const byProject = new Map<string, { scenes: StoredRecord<VideoSceneProfile>[]; duration: number }>();
     for (const scene of scenes) {
@@ -97,6 +129,7 @@ export function ProjectsTab({
           <Button size="sm" onClick={() => onOpenProject(resume.profile.project_key)}>{t("continueEditing")}</Button>
         </section>
       )}
+      {launchFailed && <ErrorNotice>{t("editorLaunchFailed")}</ErrorNotice>}
       <div className="vs-toolbar">
         <input
           type="search"
@@ -148,17 +181,29 @@ export function ProjectsTab({
                     <span className="vs-project-status">{t(archived ? "filterArchived" : STATUS_LABEL[p.status])}</span>
                   </span>
                 </button>
-                {!readOnly && onArchiveProject && (
+                {!readOnly && (onArchiveProject || (canLaunchEditor && editorAvailable && !archived)) && (
                   <div className="vs-project-actions">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={saving}
-                      aria-label={t(archived ? "restoreNamedProject" : "archiveNamedProject", { title: p.title })}
-                      onClick={() => onArchiveProject(project, !archived)}
-                    >
-                      {t(archived ? "restoreProject" : "archiveProject")}
-                    </Button>
+                    {canLaunchEditor && editorAvailable && !archived && (
+                      <Button
+                        size="sm"
+                        disabled={launching || saving}
+                        aria-label={t("openNamedEditor", { title: p.title })}
+                        onClick={() => void launchEditor(project.id)}
+                      >
+                        {t("openEditor")}
+                      </Button>
+                    )}
+                    {onArchiveProject && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        aria-label={t(archived ? "restoreNamedProject" : "archiveNamedProject", { title: p.title })}
+                        onClick={() => onArchiveProject(project, !archived)}
+                      >
+                        {t(archived ? "restoreProject" : "archiveProject")}
+                      </Button>
+                    )}
                   </div>
                 )}
               </li>
