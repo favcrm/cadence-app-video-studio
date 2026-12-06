@@ -115,15 +115,16 @@ async function boundedBytes(response, max) {
 
 const launchHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Video Studio</title></head><body><p id="status">Opening Video Studio…</p><script>const code=location.hash.slice(1);history.replaceState(null,'',location.pathname);if(!code){document.getElementById('status').textContent='This launch link is invalid.'}else{fetch('/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code})}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(({path})=>location.replace(path)).catch(()=>{document.getElementById('status').textContent='Unable to open Video Studio. Please launch it again.'})}</script></body></html>`;
 
-export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, fetchImpl = fetch }) {
+export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, boardRelay = false, fetchImpl = fetch }) {
   editorOrigin = configuredOrigin(editorOrigin, 'EDITOR_ORIGIN');
   boardOrigin = configuredOrigin(boardOrigin, 'BOARD_ORIGIN');
   if (editorOrigin === boardOrigin || !opaqueId.test(serviceSecret)) throw new Error('Separate editor origin and a 64-character hex service secret are required');
+  if (typeof boardRelay !== 'boolean' || (boardRelay && (editorOrigin !== 'https://video-editor-demo.agenticos.hk' || boardOrigin !== 'https://demo-company.cadencecloud.app'))) throw new Error('Invalid board relay configuration');
   const host = new URL(editorOrigin).host;
   const secure = editorOrigin.startsWith('https:');
   const cookieName = (id) => `${secure ? '__Host-video-studio' : 'video-studio-loopback'}-${id}`;
   const sessions = new Map();
-  const board = (path, token, init = {}) => fetchImpl(boardOrigin + path, { ...init, redirect: 'error', headers: { ...init.headers, authorization: `Bearer ${token}` } });
+  const board = (path, token, init = {}) => fetchImpl((boardRelay ? 'http://video-editor-board.internal' : boardOrigin) + path, { ...init, redirect: 'error', headers: { ...init.headers, authorization: `Bearer ${token}` } });
   async function dispose(id) {
     const session = sessions.get(id);
     if (!session) return;
@@ -264,8 +265,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const port = Number(process.env.PORT || 34891);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT');
     await readFile(fileURLToPath(new URL('./dist/index.html', import.meta.url)));
-    const app = createHostedEditor({ editorOrigin: process.env.EDITOR_ORIGIN, boardOrigin: process.env.BOARD_ORIGIN, serviceSecret: process.env.EDITOR_SERVICE_SECRET });
-    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port }, () => console.log(`Video Studio listening on 127.0.0.1:${port}`));
+    if (process.env.BOARD_RELAY !== undefined && !['true', 'false'].includes(process.env.BOARD_RELAY)) throw new Error('Invalid BOARD_RELAY');
+    const app = createHostedEditor({ editorOrigin: process.env.EDITOR_ORIGIN, boardOrigin: process.env.BOARD_ORIGIN, serviceSecret: process.env.EDITOR_SERVICE_SECRET, boardRelay: process.env.BOARD_RELAY === 'true' });
+    const hostname = process.env.HOSTED_BIND || '127.0.0.1';
+    if (!['127.0.0.1', '0.0.0.0'].includes(hostname)) throw new Error('Invalid HOSTED_BIND');
+    const server = serve({ fetch: app.fetch, hostname, port }, () => console.log(`Video Studio listening on ${hostname}:${port}`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); void app.close(); });
   } catch (error) { console.error(`Cannot start Video Studio: ${error.message}`); process.exitCode = 1; }
 }

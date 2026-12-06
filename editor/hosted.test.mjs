@@ -101,3 +101,18 @@ test('HTTPS sessions use host-only secure cookies and reject unsafe manifests', 
   unsafe = true;
   assert.equal((await launch()).status, 502);
 });
+
+test('demo relay changes only the board transport and rejects other origins', async (t) => {
+  const options = { editorOrigin: 'https://video-editor-demo.agenticos.hk', boardOrigin: 'https://demo-company.cadencecloud.app', serviceSecret: service, boardRelay: true };
+  assert.throws(() => createHostedEditor({ ...options, boardOrigin: 'https://other.example' }), /Invalid board relay/);
+  let called;
+  const app = createHostedEditor({ ...options, fetchImpl: async (url, init) => {
+    called = { url, init };
+    return new Response(null, { status: 401 });
+  } });
+  t.after(() => app.close());
+  const response = await app.fetch(new Request(`${options.editorOrigin}/launch`, { method: 'POST', headers: { host: 'video-editor-demo.agenticos.hk', origin: options.editorOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ code }) }));
+  assert.equal(response.status, 401);
+  assert.equal(called.url, 'http://video-editor-board.internal/api/video-editor/session');
+  assert.equal(called.init.redirect, 'error');
+});
