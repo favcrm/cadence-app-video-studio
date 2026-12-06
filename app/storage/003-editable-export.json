@@ -1,0 +1,29 @@
+{
+  "version": 3,
+  "operations": [
+    {
+      "op": "add_column",
+      "table": "video_projects",
+      "column": {
+        "name": "scene_order_json",
+        "type": "json",
+        "nullable": true,
+        "json_schema": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+        }
+      }
+    },
+    {
+      "op": "add_column",
+      "table": "video_renders",
+      "column": {
+        "name": "snapshot_key",
+        "type": "text",
+        "nullable": true,
+        "max_length": 64
+      }
+    }
+  ]
+}

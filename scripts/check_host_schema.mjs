@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +52,7 @@ const appFiles = {
     join(root, "app/storage/002-agent-video-clips.json"),
     "utf8",
   ),
+  "storage/003-editable-export.json": readFileSync(join(root, "app/storage/003-editable-export.json"), "utf8"),
 };
 
 const appStorageV1 = JSON.stringify({
@@ -71,7 +73,7 @@ const preparedV1 = await prepareAppStorage(
 if (!preparedV1) throw new Error("prepareAppStorage v1 returned null");
 
 const prepared = await prepareAppStorage(appFiles, "video-studio");
-if (!prepared) throw new Error("prepareAppStorage v2 returned null for video-studio");
+if (!prepared) throw new Error("prepareAppStorage v3 returned null for video-studio");
 
 const db = new (await import("bun:sqlite")).Database(":memory:");
 for (const ddl of APP_RECORD_TABLE_STATEMENTS) db.exec(ddl);
@@ -123,7 +125,7 @@ async function callHost(operation, args, opts = {}) {
   });
 }
 
-// Test real v1 -> v2 migration with existing seeded rows before running v2 assertions
+// Upgrade from v1 without replacing any seeded project or scene.
 tx(() => {
   storage.apply(scope.installId, "video-studio", preparedV1, 1_000);
 });
@@ -159,6 +161,44 @@ const upgradePatch = await callHost("records.update", {
 });
 if (upgradePatch.status !== 200) {
   throw new Error(`v2 update failed: ${upgradePatch.status} ${JSON.stringify(upgradePatch.body)}`);
+}
+const projectsAfterUpgrade = await callHost("records.list", { table: "video_projects", limit: 10 });
+const orderedProject = projectsAfterUpgrade.body.records.find((project) => project.profile.project_key === firstScene.profile.project_key);
+assert.ok(orderedProject);
+const orderWrite = await callHost("records.update", {
+  table: "video_projects", record_id: orderedProject.id, expected_revision: orderedProject.revision,
+  profile: { scene_order_json: [firstScene.id] },
+});
+assert.equal(orderWrite.status, 200, JSON.stringify(orderWrite.body));
+const orderedRead = await callHost("records.show", { table: "video_projects", record_id: orderedProject.id });
+assert.deepEqual(orderedRead.body.record.profile.scene_order_json, [firstScene.id]);
+const staleOrder = await callHost("records.update", {
+  table: "video_projects", record_id: orderedProject.id, expected_revision: orderedProject.revision,
+  profile: { scene_order_json: [] },
+});
+assert.equal(staleOrder.status, 409, JSON.stringify(staleOrder.body));
+
+const snapshotKey = "1".repeat(64);
+const projectKey = orderedProject.profile.project_key;
+const timestamp = new Date(2_000 * 1_000).toISOString();
+for (const actor of [owner, { id: "owner_2", label: "Second owner" }]) {
+  const wikiPath = `users/${actor.id}/video-exports/${projectKey}/${snapshotKey}.mp4`;
+  const recordId = createHash("sha256").update(wikiPath).digest("hex");
+  const exportWrite = await callHost("records.batch", { items: [
+    { table: "video_renders", record_id: recordId, profile: {
+      render_key: recordId, snapshot_key: snapshotKey, project_key: projectKey,
+      tier: "hybrid", preset: "portrait-720p", status: "ready",
+      wiki_path: wikiPath, sha256: "2".repeat(64), size_bytes: 1_200, cost_micros: 0, rendered_at: timestamp,
+    } },
+    { table: "audit_events", record_id: recordId, profile: {
+      event_key: recordId, project_key: projectKey, event_kind: "render_registered",
+      actor: "owner", summary: "Registered a verified portrait MP4 export.", recorded_at: timestamp,
+    } },
+  ] }, { actor });
+  assert.equal(exportWrite.status, 200, JSON.stringify(exportWrite.body));
+  const exportRead = await callHost("records.show", { table: "video_renders", record_id: recordId }, { actor });
+  assert.equal(exportRead.body.record.profile.wiki_path, wikiPath);
+  assert.equal(exportRead.body.record.profile.snapshot_key, snapshotKey);
 }
 
 // 2. Verify list counts per table

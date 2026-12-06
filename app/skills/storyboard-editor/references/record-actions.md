@@ -69,6 +69,8 @@ Get the project by the actual `record.id` returned by the host. Use its `profile
 {"app":"video-studio","operation":"records.list","args":{"table":"video_scenes","filters":[{"field":"project_key","op":"eq","value":"vid_sample_notebook"},{"field":"archived","op":"eq","value":false}],"sort":{"field":"sort_order","direction":"asc"},"limit":50}}
 ```
 
+If `scene_order_json` is present, show the listed active scene record IDs in that order. Ignore missing IDs and append unlisted active scenes in `sort_order`.
+
 ## Stage a scene edit
 
 Read the exact scene first and use its current `id` and `revision`. Pass only changed fields in `profile`. Durations are integer deciseconds (`45` is 4.5 seconds). On conflict reread; never substitute a new `expected_revision` into an already-reviewed proposal or silently replace another user's edit.
@@ -81,4 +83,4 @@ Read the exact scene first and use its current `id` and `revision`. Pass only ch
 {"app":"video-studio","operation":"records.update","args":{"table":"video_scenes","record_id":"scn_sample_notebook_01","expected_revision":1,"profile":{"caption":"Give your next idea a page.","duration_ds":45}}}
 ```
 
-To archive or restore, use a revision-checked update of `archived` on the exact scene or project. This is not a delete. Reordering existing scenes requires separate revision-checked updates: `records.batch` creates records only and cannot make reordering atomic.
+To archive or restore, use a revision-checked update of `archived` on the exact scene or project. This is not a delete. To reorder, read all active scenes for that project, then pass their record IDs in `profile.scene_order_json` to one revision-checked update of the `video_projects` record. The `sort_order` field remains the default for unlisted scenes.

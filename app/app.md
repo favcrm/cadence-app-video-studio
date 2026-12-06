@@ -1,7 +1,7 @@
 ---
 app: video-studio
 title: Video Studio
-version: '0.3.0'
+version: '0.4.0'
 summary: Storyboard and scene video studio for AI Reels, brand-safe captions, animated playback, default-model AI clip insertion, and R2 media pointers.
 needs:
   connections: []
@@ -33,6 +33,11 @@ listing:
       tagline: 以分鏡與品牌規範生成及剪輯短片，支援畫布即時預覽與微調
       summary: 將提示詞、動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
   changes:
+    - version: '0.4.0'
+      notes:
+        - Drag to reorder or trim scenes, or use the timeline buttons with a keyboard
+        - Attach verified Workspace clips without leaving Studio
+        - Export and download a silent portrait MP4 for an exact saved edit
     - version: '0.3.0'
       notes:
         - Open Video Studio to a portrait-first Projects gallery with templates, blank projects, and recent drafts
@@ -48,12 +53,6 @@ listing:
     - version: '0.2.1'
       notes:
         - Fix Play transport timer with wall-clock interval so playback never stalls
-    - version: '0.2.0'
-      notes:
-        - Remove duplicate top tabs and rely on sidebar navigation with inline project switching
-        - Fix project open routing by patching host record_id cleanly
-        - Upgrade playback with 60fps animation, scrubbable timeline, transitions, and video playback
-        - Add workspace default video model support, clip attachment refs, archiving, and clip-generator skill
 ---
 
 # Video Studio
@@ -92,3 +91,8 @@ For a new storyboard requested on an assigned ticket, use `ticket-storyboard`
 to return an editable storyboard on that ticket. The owner can paste it into
 **Projects → Import storyboard** without granting the agent access to private
 project records or starting another app run.
+
+## Third-party notice
+
+MP4 encoding uses unmodified [Mediabunny 1.66.5 source](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz)
+under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).

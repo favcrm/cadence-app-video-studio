@@ -16,18 +16,18 @@
     {
       "name": "client.js",
       "media_type": "text/javascript",
-      "size": 133864,
-      "sha256": "sha256:09bd8dd21dfed052817cddd353f3bd3a4b46442c0d8df54bbda25d09d7ac052b"
+      "size": 285815,
+      "sha256": "sha256:622f9665e799608fa63913c8811480de7890f837c9ab33c8b6f78a8ca71e15a4"
     },
     {
       "name": "video-studio.css",
       "media_type": "text/css",
-      "size": 36731,
-      "sha256": "sha256:b77a6b3290d4ed89a157d539f4430c36be372e3e85d15299905015c313af0ba3"
+      "size": 37785,
+      "sha256": "sha256:0c918f5d2e3119af005c09b339b456b59becf3cd9d3055d1a8c01334c2e7b77a"
     }
   ],
   "provenance": {
-    "source_digest": "sha256:ec513852a44c81b940344d8577ba4d4faaae05a6fc03b1f1f606f042501d4213",
+    "source_digest": "sha256:46440d64045cdac01d79cb934741dfe58735c6ee8344dde9572b629aac25df25",
     "sdk_digest": "sha256:fd65c974511e63b3996e9fa7e438fb4e39df5f508d11636116ef150fcc123e35",
     "toolchain_digest": "sha256:e21cfc8222db408abe6ba5a482520639d9cf4b96481c19aff4b4246af8a65e42"
   },

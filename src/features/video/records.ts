@@ -19,11 +19,12 @@ export interface VideoWorkspaceDataset {
   projects: StoredRecord<VideoProjectProfile>[];
   scenes: StoredRecord<VideoSceneProfile>[];
   renders: StoredRecord<VideoRenderProfile>[];
-  auditEvents: StoredRecord<AuditEventProfile>[];
 }
 
 interface RawListAnswer {
   records?: { id: string; revision: number; profile: unknown }[];
+  next_cursor?: string | null;
+  truncated?: boolean;
 }
 
 function parseRecords<T>(raw: unknown): StoredRecord<T>[] {
@@ -38,29 +39,43 @@ function parseRecords<T>(raw: unknown): StoredRecord<T>[] {
 
 async function listTable<T>(scope: DisplayScope, table: string): Promise<StoredRecord<T>[]> {
   const call = clientFor(scope);
-  const res = await call("records.list", {
-    table,
-    limit: 100,
-    ...(table === "video_projects" && { order_by: { field: "updated_at", direction: "desc" } }),
-  });
-  return parseRecords<T>(res);
+  const records: StoredRecord<T>[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const res = await call("records.list", {
+      table,
+      limit: 100,
+      ...(cursor && { cursor }),
+      ...(table === "video_projects" && { order_by: { field: "updated_at", direction: "desc" } }),
+    });
+    records.push(...parseRecords<T>(res));
+    const answer = res as RawListAnswer;
+    const next = answer.next_cursor;
+    if ((next != null && (typeof next !== "string" || !next || seen.has(next))) ||
+        (answer.truncated === true && !next)) {
+      throw new Error("Workspace records could not be read.");
+    }
+    cursor = next ?? undefined;
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return records;
 }
 
-export async function loadWorkspaceData(scope: DisplayScope): Promise<VideoWorkspaceDataset> {
-  const [projects, scenes, renders, auditEvents] = await Promise.all([
-    listTable<VideoProjectProfile>(scope, "video_projects"),
-    listTable<VideoSceneProfile>(scope, "video_scenes"),
-    listTable<VideoRenderProfile>(scope, "video_renders"),
-    listTable<AuditEventProfile>(scope, "audit_events"),
+export async function loadWorkspaceData(
+  scope: DisplayScope,
+  previous?: VideoWorkspaceDataset,
+  refresh?: "projects" | "scenes" | "renders",
+): Promise<VideoWorkspaceDataset> {
+  const [projects, scenes, renders] = await Promise.all([
+    previous && refresh && refresh !== "projects" ? previous.projects : listTable<VideoProjectProfile>(scope, "video_projects"),
+    previous && refresh && refresh !== "scenes" ? previous.scenes : listTable<VideoSceneProfile>(scope, "video_scenes"),
+    previous && refresh && refresh !== "renders" ? previous.renders : listTable<VideoRenderProfile>(scope, "video_renders"),
   ]);
-  const activeScenes = scenes.filter((s) => s.profile.archived !== true);
-  activeScenes.sort((a, b) => a.profile.sort_order - b.profile.sort_order);
-  return {
-    projects,
-    scenes: activeScenes,
-    renders,
-    auditEvents: [...auditEvents].reverse(),
-  };
+  const activeScenes = previous && refresh && refresh !== "scenes"
+    ? previous.scenes
+    : scenes.filter((s) => s.profile.archived !== true).sort((a, b) => a.profile.sort_order - b.profile.sort_order);
+  return { projects, scenes: activeScenes, renders };
 }
 
 export async function loadBrandCatalog(
@@ -301,23 +316,50 @@ export async function setProjectArchived(
   await updateProjectRecord(scope, record, { archived });
 }
 
-export async function swapSceneOrder(
+export function orderProjectScenes(
+  scenes: StoredRecord<VideoSceneProfile>[],
+  order: string[] | null | undefined,
+): StoredRecord<VideoSceneProfile>[] {
+  if (!Array.isArray(order) || order.length === 0) return scenes;
+  const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+  const ordered: StoredRecord<VideoSceneProfile>[] = [];
+  for (const id of order) {
+    const scene = byId.get(id);
+    if (scene) {
+      ordered.push(scene);
+      byId.delete(id);
+    }
+  }
+  for (const scene of scenes) if (byId.has(scene.id)) ordered.push(scene);
+  return ordered;
+}
+
+// Match app storage's scene_order_json bound; never save a partial scene order.
+export const MAX_SCENE_ORDER_ITEMS = 100;
+
+export function movedSceneIds(
+  scenes: StoredRecord<VideoSceneProfile>[],
+  sceneId: string,
+  targetIndex: number,
+): string[] | null {
+  if (scenes.length > MAX_SCENE_ORDER_ITEMS) return null;
+  const from = scenes.findIndex((scene) => scene.id === sceneId);
+  if (from < 0 || !Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= scenes.length || from === targetIndex) return null;
+  const ids = scenes.map((scene) => scene.id);
+  ids.splice(targetIndex, 0, ids.splice(from, 1)[0]);
+  return ids;
+}
+
+
+export async function moveSceneOrder(
   scope: DisplayScope,
-  a: StoredRecord<VideoSceneProfile>,
-  b: StoredRecord<VideoSceneProfile>,
-): Promise<void> {
-  const call = clientFor(scope);
-  await call("records.update", {
-    table: "video_scenes",
-    record_id: a.id,
-    expected_revision: a.revision,
-    profile: { ...a.profile, sort_order: b.profile.sort_order },
-  });
-  await call("records.update", {
-    table: "video_scenes",
-    record_id: b.id,
-    expected_revision: b.revision,
-    profile: { ...b.profile, sort_order: a.profile.sort_order },
-  });
-  notifyWritten();
+  project: StoredRecord<VideoProjectProfile>,
+  scenes: StoredRecord<VideoSceneProfile>[],
+  sceneId: string,
+  targetIndex: number,
+): Promise<boolean> {
+  const ids = movedSceneIds(scenes, sceneId, targetIndex);
+  if (!ids) return false;
+  await updateProjectRecord(scope, project, { scene_order_json: ids });
+  return true;
 }
