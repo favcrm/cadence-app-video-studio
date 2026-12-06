@@ -27,16 +27,27 @@ async function sendFile(path, contentType) {
   });
 }
 
-export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT }) {
+export async function editorAsset(path) {
+  if (path === '/third-party-license') return sendFile(license, 'text/plain; charset=utf-8');
+  if (path === '/runtime.js') return sendFile(runtime, mime.js);
+  const asset = /^\/assets\/((?:[\w-]+\.)+(js|css|woff2|svg|wasm))$/.exec(path);
+  if (asset) return sendFile(fileURLToPath(new URL(`assets/${asset[1]}`, bundled)), mime[asset[2]]);
+  const animation = /^\/animation\/gsap@3\.15\.0\/dist\/([\w-]+\.min\.js)$/.exec(path);
+  return animation ? sendFile(join(gsap, animation[1]), mime.js) : null;
+}
+
+export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT, editorOrigin, projectTitle, projectId = 'project' }) {
   const dir = await realpath(projectDir);
   if (!(await lstat(join(dir, 'index.html'))).isFile()) throw new Error('Project must contain a regular index.html file.');
-  const title = basename(dir);
-  const project = { id: 'project', dir, title };
-  const origin = `http://${host}:${port}`;
+  const title = projectTitle ?? basename(dir);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) throw new Error('Invalid project ID.');
+  const project = { id: projectId, dir, title };
+  const projectBase = `/api/projects/${project.id}`;
+  const origin = editorOrigin ?? `http://${host}:${port}`;
   const editor = new Hono();
-  const localPreview = /^\/api\/projects\/project\/preview(?:\/|$)/;
+  const previewRoute = /^\/preview(?:\/|$)/;
   const publicPreviewScripts = /^\/(?:runtime\.js|animation\/gsap@3\.15\.0\/dist\/[\w-]+\.min\.js)$/;
-  const projectOperations = /^\/api\/projects\/project\/(?:signature|files|file-mutations|gsap-animations|gsap-mutations(?:-batch|-rollback)?|gsap-mutation-capabilities|preview(?:-ticket)?|frame-token|lint|upload|duplicate-file|history|recovery-drafts|media\/metadata|image-thumbnail|waveform|peaks|pcm)(?:\/|$)/;
+  const projectOperations = /^\/(?:signature|files|file-mutations|gsap-animations|gsap-mutations(?:-batch|-rollback)?|gsap-mutation-capabilities|preview(?:-ticket)?|frame-token|lint|upload|duplicate-file|history|recovery-drafts|media\/metadata|image-thumbnail|waveform|peaks|pcm)(?:\/|$)/;
   const shellPolicy = [
     "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:", "font-src 'self' data:", "media-src 'self' blob: data:",
@@ -52,14 +63,16 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
 
   editor.use(async (c, next) => {
     const request = c.req;
-    if (new URL(request.url).origin !== origin || (request.header('host') ?? new URL(request.url).host) !== `${host}:${port}`) {
+    if (new URL(request.url).origin !== origin || (request.header('host') ?? new URL(request.url).host) !== new URL(origin).host) {
       return c.text('Not found', 404);
     }
     const read = request.method === 'GET' || request.method === 'HEAD';
-    const preview = read && localPreview.test(request.path);
+    const preview = read && request.path.startsWith(`${projectBase}/`) && previewRoute.test(request.path.slice(projectBase.length));
     const site = request.header('sec-fetch-site');
-    if ((!read && request.header('origin') !== origin) ||
-        (!preview && !publicPreviewScripts.test(request.path) && site && site !== 'same-origin' && site !== 'none')) {
+    const preflight = request.method === 'OPTIONS' && previewRoute.test(request.path.slice(projectBase.length)) &&
+      request.path.startsWith(`${projectBase}/preview/~`);
+    if ((!read && !preflight && request.header('origin') !== origin) ||
+        (!preview && !preflight && !publicPreviewScripts.test(request.path) && site && site !== 'same-origin' && site !== 'none')) {
       return c.text('Forbidden', 403);
     }
     await next();
@@ -75,24 +88,18 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
     c.header('Content-Type', 'text/javascript; charset=utf-8');
     return c.body(
       `globalThis.__VIDEO_STUDIO_PROJECT_TITLE__=${JSON.stringify(title)};\n` +
+      `globalThis.__VIDEO_STUDIO_SCOPE__=${JSON.stringify(editorOrigin ? projectId : null)};\n` +
       `globalThis.__HF_STUDIO_ENV__=${JSON.stringify({
         VITE_STUDIO_OPAQUE_PREVIEW_ENABLED: true,
+        VITE_STUDIO_API_SAME_ORIGIN_CREDENTIALS: !!editorOrigin,
       })};\n` +
       'globalThis.__HF_CLI_TELEMETRY_DISABLED=true;',
     );
   });
-  editor.get('/third-party-license', () => sendFile(license, 'text/plain; charset=utf-8'));
-  editor.get('/assets/:name', (c) => {
-    const name = c.req.param('name');
-    const extension = /^(?:[\w-]+\.)+(js|css|woff2|svg|wasm)$/.exec(name)?.[1];
-    return extension ? sendFile(fileURLToPath(new URL(`assets/${name}`, bundled)), mime[extension]) : c.notFound();
-  });
-  editor.get('/runtime.js', () => sendFile(runtime, mime.js));
-  editor.get('/animation/:package/dist/:name', (c) => {
-    if (c.req.param('package') !== 'gsap@3.15.0') return c.notFound();
-    const name = c.req.param('name');
-    return /^[\w-]+\.min\.js$/.test(name) ? sendFile(join(gsap, name), mime.js) : c.notFound();
-  });
+  editor.get('/third-party-license', async (c) => await editorAsset(c.req.path) ?? c.notFound());
+  editor.get('/assets/:name', async (c) => await editorAsset(c.req.path) ?? c.notFound());
+  editor.get('/runtime.js', async (c) => await editorAsset(c.req.path) ?? c.notFound());
+  editor.get('/animation/:package/dist/:name', async (c) => await editorAsset(c.req.path) ?? c.notFound());
 
   editor.get('/api/projects', (c) => c.json({ projects: [{ id: project.id, title }] }));
   editor.get('/api/environment/ffmpeg', (c) => c.json({ ok: false, title: 'Export is not available in this editor' }));
@@ -114,7 +121,7 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
 
   editor.all('/api/*', async (c) => {
     const path = c.req.path;
-    if (path !== '/api/projects/project' && !projectOperations.test(path)) return c.notFound();
+    if (path !== projectBase && (!path.startsWith(`${projectBase}/`) || !projectOperations.test(path.slice(projectBase.length)))) return c.notFound();
     // The engine dispatches tokenized requests a second time against its own unprefixed routes.
     const url = new URL(c.req.url);
     url.pathname = url.pathname.slice('/api'.length);
@@ -124,7 +131,7 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
       body: c.req.raw.body,
       duplex: 'half',
     }));
-    if (path !== '/api/projects/project' || !response.ok || c.req.method !== 'GET') return response;
+    if (path !== projectBase || !response.ok || c.req.method !== 'GET') return response;
     const { id, title, files, compositions } = await response.json();
     return c.json({ id, title, files, compositions });
   });

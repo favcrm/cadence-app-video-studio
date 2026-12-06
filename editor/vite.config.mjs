@@ -21,6 +21,15 @@ export default defineConfig({
       if (module.endsWith('/@hyperframes/player/dist/hyperframes-player.js')) {
         return { code: replaceOnce(source, '"HyperFrames Composition"', '"Composition preview"'), map: null };
       }
+      if (module.startsWith(studioModule.slice(0, studioModule.lastIndexOf('/') + 1)) &&
+          source.includes('function studioApiFetch(input, init) {')) {
+        return { code: replaceOnce(source,
+          'return globalThis.fetch(input, { ...init, credentials: studioApiCredentials() });',
+          `const scope = globalThis.__VIDEO_STUDIO_SCOPE__;
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  if (scope && typeof input === "string" && input.startsWith("/api/")) headers.set("X-Video-Editor-Scope", scope);
+  return globalThis.fetch(input, { ...init, headers, credentials: studioApiCredentials() });`), map: null };
+      }
       if (module !== studioModule) return;
       // Keep the editor intact. Adapt only the pinned launch and product shell.
       source = replaceOnce(source, 'jsx224(HyperframesLogo, {})', 'jsx224("strong", { children: "Video Studio" })');
@@ -31,6 +40,7 @@ export default defineConfig({
       source = replaceOnce(source, '/* @__PURE__ */ jsx128(StudioAgentTools, {}),', '');
       source = replaceOnce(source, 'children: /* @__PURE__ */ jsx211(StudioFeedbackCard, {})', 'children: null');
       // Video export in this host is not provisioned. Do not offer a cloud substitute.
+      source = replaceOnce(source, '"HyperFrame Lint Results"', '"Composition lint results"');
       source = replaceOnce(source, 'label: ffmpegMissing ? "FFmpeg is not installed. Opens the Renders panel with the install command."', 'label: ffmpegMissing ? "Export is not available in this editor."');
       source = replaceOnce(source, '"data-testid": "header-export",\n              disabled: isRendering,', '"data-testid": "header-export",\n              disabled: true,');
       return { code: source, map: null };

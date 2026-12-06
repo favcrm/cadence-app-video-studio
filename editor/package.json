@@ -6,7 +6,8 @@
   "scripts": {
     "build": "vite build",
     "start": "node server.mjs",
-    "test": "node --test server.test.mjs"
+    "start:hosted": "node hosted.mjs",
+    "test": "node --test server.test.mjs hosted.test.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",
