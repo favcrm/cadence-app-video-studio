@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           [[ -n "$CLOUDFLARE_API_TOKEN" && "$EDITOR_SERVICE_SECRET" =~ ^[0-9a-f]{64}$ ]]
           image="video-editor-demo:$GITHUB_SHA"
-          secrets_file=$(mktemp)
+          secrets_file=$(mktemp --suffix=.json "$RUNNER_TEMP/editor-secrets.XXXXXXXX")
           trap 'rm -f "$secrets_file"' EXIT
           qualified_id=$(docker image inspect "$image" --format '{{.Id}}')
           pnpm exec cf containers push --tag "$image"

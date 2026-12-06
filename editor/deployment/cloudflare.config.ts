@@ -1,6 +1,6 @@
 // Set only to the operator-qualified, digest-pinned Cloudflare Registry image.
 const image = process.env.EDITOR_IMAGE_REFERENCE;
-if (!image || !/^registry\.cloudflare\.com\/87b59a40e130c425e35474687ad98a4f\/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$/.test(image)) {
+if (!image || !/^registry\.cloudflare\.com\/87b59a40e130c425e35474687ad98a4f\/video-editor-demo@sha256:[a-f0-9]{64}$/.test(image)) {
   throw new Error('EDITOR_IMAGE_REFERENCE must be a digest-pinned image in the AgenticOS Cloudflare Registry');
 }
 const container = {
