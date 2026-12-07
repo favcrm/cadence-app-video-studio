@@ -1,32 +1,46 @@
-export const EDITOR_ORIGIN = 'https://video-editor-demo.agenticos.hk';
-export const BOARD_ORIGIN = 'https://demo-company.cadencecloud.app';
 export const RELAY_HOST = 'video-editor-board.internal';
+
+export function placementOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value && !url.username && !url.password ? value : null;
+  } catch { return null; }
+}
 
 export async function relayBoard(request, fetchImpl = fetch) {
   const url = new URL(request.url);
-  const session = url.pathname === '/api/video-editor/session' && ['GET', 'POST'].includes(request.method);
+  const origin = placementOrigin(request.headers.get('x-editor-board-origin'));
+  const session = url.pathname === '/api/video-editor/session' && request.method === 'GET';
   const revision = url.pathname === '/api/video-editor/revision' && ['GET', 'PUT'].includes(request.method);
   const blob = /^\/api\/video-editor\/blobs\/[a-f0-9]{64}$/.test(url.pathname) && ['GET', 'PUT'].includes(request.method);
-  if (url.protocol !== 'http:' || url.host !== RELAY_HOST || url.search || url.hash || !(session || revision || blob)) return new Response('Forbidden', { status: 403 });
+  if (url.protocol !== 'http:' || url.host !== RELAY_HOST || url.search || !origin || !(session || revision || blob)) return new Response('Forbidden', { status: 403 });
   const headers = new Headers();
   for (const name of ['authorization', 'content-type', 'content-length', 'if-match']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
-  if (session && request.method === 'POST') headers.set('origin', EDITOR_ORIGIN);
-  const target = new Request(BOARD_ORIGIN + url.pathname, { method: request.method, headers, body: request.body, redirect: 'manual', duplex: 'half' });
+  const target = new Request(origin + url.pathname, { method: request.method, headers, body: request.body, redirect: 'manual', duplex: 'half' });
   const response = await fetchImpl(target);
-  if (response.status >= 300 && response.status < 400) return new Response('Unexpected board redirect', { status: 502 });
-  return response;
+  return response.status >= 300 && response.status < 400 ? new Response('Unexpected board redirect', { status: 502 }) : response;
 }
 
-export function ingressRequest(request) {
+export async function routeRequest(request, env) {
   const url = new URL(request.url);
-  if (url.protocol !== 'https:' || url.host !== 'video-editor-demo.agenticos.hk' || request.headers.get('host') !== 'video-editor-demo.agenticos.hk') return null;
-  const headers = new Headers(request.headers);
-  for (const name of [...headers.keys()]) {
-    if (name === 'forwarded' || name.startsWith('x-forwarded-') || name.startsWith('cf-') || name === 'x-real-ip') headers.delete(name);
+  if (url.origin !== 'https://video-editor-runtime.internal') return new Response('Not found', { status: 404 });
+  let workspace = request.headers.get('x-editor-workspace');
+  let origin = request.headers.get('x-editor-board-origin');
+  if (url.pathname === '/health' && request.method === 'GET') {
+    return typeof workspace === 'string' && workspace.length > 0 && workspace.length <= 256 && placementOrigin(origin)
+      ? new Response(null, { status: 204 }) : new Response('Invalid placement', { status: 503 });
   }
-  headers.set('host', 'video-editor-demo.agenticos.hk');
-  return new Request(request, { headers });
+  if (url.pathname === '/open' && request.method === 'POST') {
+    const grant = await request.clone().json().catch(() => null);
+    workspace = grant?.workspace;
+    origin = grant?.board_origin;
+  } else if (!/^\/runtime\/[a-f0-9]{48}\/.+/.test(url.pathname)) return new Response('Not found', { status: 404 });
+  if (typeof workspace !== 'string' || !workspace || workspace.length > 256 || !placementOrigin(origin)) return new Response('Invalid placement', { status: 400 });
+  const headers = new Headers(request.headers);
+  headers.set('x-editor-workspace', workspace);
+  headers.set('x-editor-board-origin', origin);
+  return env.EDITOR_CONTAINER.getByName(workspace).fetch(new Request(request, { headers }));
 }

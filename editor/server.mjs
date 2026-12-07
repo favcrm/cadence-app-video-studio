@@ -4,7 +4,7 @@ import { lintHyperframeHtml, lintProject } from '@hyperframes/lint';
 import { createStudioApi, DEFAULT_HISTORY_ROOT, historyCache, openProjectHistory } from '@hyperframes/studio-server';
 import { Hono } from 'hono';
 import { createReadStream } from 'node:fs';
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, realpath, readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,7 +36,7 @@ export async function editorAsset(path) {
   return animation ? sendFile(join(gsap, animation[1]), mime.js) : null;
 }
 
-export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT, editorOrigin, projectTitle, projectId = 'project' }) {
+export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT, editorOrigin, projectTitle, projectId = 'project', runtimePrefix = '' }) {
   const dir = await realpath(projectDir);
   if (!(await lstat(join(dir, 'index.html'))).isFile()) throw new Error('Project must contain a regular index.html file.');
   const title = projectTitle ?? basename(dir);
@@ -49,15 +49,15 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
   const publicPreviewScripts = /^\/(?:runtime\.js|animation\/gsap@3\.15\.0\/dist\/[\w-]+\.min\.js)$/;
   const projectOperations = /^\/(?:signature|files|file-mutations|gsap-animations|gsap-mutations(?:-batch|-rollback)?|gsap-mutation-capabilities|preview(?:-ticket)?|frame-token|lint|upload|duplicate-file|history|recovery-drafts|media\/metadata|image-thumbnail|waveform|peaks|pcm)(?:\/|$)/;
   const shellPolicy = [
-    "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "font-src 'self' data:", "media-src 'self' blob: data:",
-    "frame-src 'self' blob:", "worker-src 'self' blob:", "connect-src 'self'", "frame-ancestors 'none'",
+    "default-src 'none'", `script-src ${runtimePrefix ? origin : "'self'"} 'unsafe-inline' 'wasm-unsafe-eval'`, `style-src ${runtimePrefix ? origin : "'self'"} 'unsafe-inline'`,
+    `img-src ${runtimePrefix ? origin : "'self'"} data: blob:`, `font-src ${runtimePrefix ? origin : "'self'"} data:`, `media-src ${runtimePrefix ? origin : "'self'"} blob: data:`,
+    `frame-src ${runtimePrefix ? origin : "'self'"} blob:`, "worker-src 'self' blob:", `connect-src ${runtimePrefix ? `${origin}${runtimePrefix}/` : "'self'"}`, `frame-ancestors ${runtimePrefix ? origin : "'none'"}`,
     "base-uri 'none'", "form-action 'none'",
   ].join('; ');
   const previewPolicy = [
     'sandbox allow-scripts', "default-src 'none'", `script-src ${origin} 'unsafe-inline' blob:`,
     "style-src 'unsafe-inline'", `img-src ${origin} data: blob:`, `font-src ${origin} data:`,
-    `media-src ${origin} blob: data:`, `connect-src ${origin}`, `frame-ancestors ${origin}`, `base-uri ${origin}`,
+    `media-src ${origin} blob: data:`, `connect-src ${origin}`, `base-uri ${origin}`,
     "form-action 'none'",
   ].join('; ');
 
@@ -83,7 +83,54 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
     c.header('Content-Security-Policy', preview ? previewPolicy : shellPolicy, { append: true });
   });
 
-  editor.get('/', () => sendFile(fileURLToPath(new URL('index.html', bundled)), 'text/html; charset=utf-8'));
+  editor.get('/', async () => {
+    if (!runtimePrefix) return sendFile(fileURLToPath(new URL('index.html', bundled)), 'text/html; charset=utf-8');
+    const html = await readFile(fileURLToPath(new URL('index.html', bundled)), 'utf8');
+    const config = `<script>
+globalThis.__VIDEO_STUDIO_PREFIX__=${JSON.stringify(runtimePrefix)};
+globalThis.__HF_STUDIO_ENV__={VITE_STUDIO_OPAQUE_PREVIEW_ENABLED:true,VITE_STUDIO_API_SAME_ORIGIN_CREDENTIALS:false};
+globalThis.__HF_CLI_TELEMETRY_DISABLED=true;
+(() => {
+  let resolvePort;
+  const ready = new Promise(resolve => { resolvePort = resolve; });
+  const pending = new Map();
+  let next = 0;
+  addEventListener('message', function init(event) {
+    if (event.source !== parent || event.origin !== location.origin || event.data?.type !== 'video-editor-port.v1' || event.ports.length !== 1) return;
+    removeEventListener('message', init);
+    const port = event.ports[0];
+    port.onmessage = ({data}) => {
+      const entry = pending.get(data?.id);
+      if (!entry) return;
+      pending.delete(data.id);
+      entry.resolve(new Response(data.body, {status:data.status, headers:data.headers}));
+    };
+    port.start();
+    resolvePort(port);
+  });
+  Object.defineProperty(globalThis, '__VIDEO_STUDIO_FETCH__', {value: async (input, init) => {
+    const request = new Request(input instanceof Request ? input : new URL(input, location.href), init);
+    const url = new URL(request.url);
+    let path = url.pathname;
+    if (path.startsWith(globalThis.__VIDEO_STUDIO_PREFIX__ + '/api/')) path = path.slice(globalThis.__VIDEO_STUDIO_PREFIX__.length);
+    if (url.origin !== location.origin || !path.startsWith('/api/')) throw new TypeError('Invalid editor API URL');
+    const port = await ready;
+    const body = request.body ? await request.arrayBuffer() : null;
+    const id = String(++next);
+    // The upstream marker deduplicates its file-watcher events, which the hosted
+    // editor does not subscribe to. It is not a credential for this bridge.
+    request.headers.delete('x-hyperframes-write-token');
+    return new Promise((resolve, reject) => {
+      if (request.signal.aborted) return reject(request.signal.reason);
+      pending.set(id, {resolve, reject});
+      request.signal.addEventListener('abort', () => { if (pending.delete(id)) reject(request.signal.reason); }, {once:true});
+      port.postMessage({id, path:path + url.search, method:request.method, headers:[...request.headers], body}, body ? [body] : []);
+    });
+  }});
+})();
+</script>`;
+    return new Response(html.replace(/<script[^>]*src="\.\/editor-config\.js"[^>]*><\/script>/, config), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  });
   editor.get('/editor-config.js', (c) => {
     c.header('Content-Type', 'text/javascript; charset=utf-8');
     return c.body(
@@ -111,13 +158,13 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
     bundle: bundleToSingleHtml,
     lint: lintHyperframeHtml,
     lintProject: (dir) => lintProject(dir, join(dir, 'index.html'), { host: 'studio' }),
-    runtimeUrl: '/runtime.js',
-    gsapLocalRoot: '/animation',
+    runtimeUrl: `${runtimePrefix}/runtime.js`,
+    gsapLocalRoot: `${runtimePrefix}/animation`,
     outsideAssetsAllowed: () => false,
     serverOrigin: () => origin,
     rendersDir: () => join(dir, 'renders'),
     startRender() { throw new Error('Export is not available in this editor.'); },
-  }, { sandboxDirectOpens: true, refuseOtherSitesPlainFileLoads: true });
+  }, { sandboxDirectOpens: true, refuseOtherSitesPlainFileLoads: true, allowedHosts: [new URL(origin).hostname] });
 
   editor.all('/api/*', async (c) => {
     const path = c.req.path;
@@ -131,6 +178,13 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
       body: c.req.raw.body,
       duplex: 'half',
     }));
+    if (runtimePrefix && path.startsWith(`${projectBase}/preview/~`) && response.ok && response.headers.get('content-type')?.includes('text/html')) {
+      const html = await response.text();
+      const base = `${projectBase}/preview/~`;
+      const headers = new Headers(response.headers);
+      headers.delete('content-length');
+      return new Response(html.replaceAll(base, `${runtimePrefix}${base}`), { status: response.status, headers });
+    }
     if (path !== projectBase || !response.ok || c.req.method !== 'GET') return response;
     const { id, title, files, compositions } = await response.json();
     return c.json({ id, title, files, compositions });

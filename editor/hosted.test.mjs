@@ -3,11 +3,10 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createHostedEditor } from './hosted.mjs';
 
-const origin = 'http://127.0.0.1:34891';
-const boardOrigin = 'http://127.0.0.1:34892';
-const service = 'a'.repeat(64);
+const origin = 'https://video-editor-runtime.internal';
+const boardOrigin = 'https://board.example';
 const token = 'b'.repeat(64);
-const code = 'c'.repeat(64);
+const placement = { 'x-editor-workspace': 'ws', 'x-editor-board-origin': boardOrigin };
 
 function fixture(t) {
   let revision = null;
@@ -16,12 +15,7 @@ function fixture(t) {
   const fetchImpl = async (url, init = {}) => {
     const path = new URL(url).pathname;
     const method = init.method || 'GET';
-    if (path.endsWith('/session') && method === 'POST') {
-      assert.equal(init.headers.authorization, `Bearer ${service}`);
-      assert.equal(init.headers.origin, origin);
-      assert.deepEqual(JSON.parse(init.body), { code });
-      return Response.json({ session: token, expires_at: Math.floor(Date.now() / 1000) + 300, workspace: 'ws', project: { id: 'p', title: 'Project', aspect: '9:16', scenes: [{ id: 's', hook: '<script>', caption: 'Hello & goodbye', duration_ds: 15 }] } });
-    }
+    assert.equal(new URL(url).origin, boardOrigin);
     assert.equal(init.headers.authorization, `Bearer ${token}`);
     if (path.endsWith('/session')) return new Response(null, { status: revoked ? 401 : 204 });
     if (path.endsWith('/revision') && method === 'GET') return revision ? Response.json(revision) : new Response(null, { status: 404 });
@@ -40,79 +34,51 @@ function fixture(t) {
     const bytes = blobs.get(hash);
     return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
   };
-  const app = createHostedEditor({ editorOrigin: origin, boardOrigin, serviceSecret: service, fetchImpl });
+  const app = createHostedEditor({ fetchImpl });
   t.after(() => app.close());
-  const request = (path, init = {}) => app.fetch(new Request(origin + path, { ...init, headers: { host: '127.0.0.1:34891', ...init.headers } }));
+  const request = (path, init = {}) => app.fetch(new Request(origin + path, { ...init, headers: { ...placement, ...init.headers } }));
   const launch = async () => {
-    const response = await request('/launch', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+    const grant = { board_origin: boardOrigin, session: token, expires_at: Math.floor(Date.now() / 1000) + 300, workspace: 'ws', project: { id: 'p', title: 'Project', aspect: '9:16', scenes: [{ id: 's', hook: '<script>', caption: 'Hello & goodbye', duration_ds: 15 }] } };
+    const response = await request('/open', { method: 'POST', body: JSON.stringify(grant) });
     assert.equal(response.status, 200);
-    assert.match(response.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
-    const { path } = await response.json();
-    const id = path.split('/')[2];
-    return { id, path, cookie: response.headers.get('set-cookie').split(';')[0], file: `/api/projects/${id}/files/compositions/scene-1.html` };
+    const { id } = await response.json();
+    const path = `/runtime/${id}`;
+    return { id, path, file: `${path}/api/projects/${id}/files/compositions/scene-1.html` };
   };
   return { request, launch, revoke: () => { revoked = true; } };
 }
 
 test('hosted saves restore canonical files, reject stale sessions and revoke access', async (t) => {
   const { request, launch, revoke } = fixture(t);
-  assert.equal((await request('/api/projects')).status, 401);
-  assert.equal((await request('/launch', { method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' })).status, 403);
+  assert.equal((await request('/api/projects')).status, 404);
   const first = await launch();
-  assert.equal((await request(first.path, { headers: { cookie: first.cookie } })).status, 200);
   const second = await launch();
-  assert.equal((await request(second.file, { headers: { cookie: first.cookie } })).status, 401);
-  assert.equal((await request(`/api/projects/${second.id}/preview/~${'a'.repeat(43)}/index.html`, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 404);
-  const both = `${first.cookie}; ${second.cookie}`;
-  const projects = await request('/api/projects', { headers: { cookie: both, 'x-video-editor-scope': first.id } });
+  assert.equal((await request(first.file, { headers: { 'x-editor-workspace': 'other' } })).status, 404);
+  assert.equal((await request(first.file, { headers: { 'x-editor-board-origin': 'https://other.example' } })).status, 404);
+  const projects = await request(`${first.path}/api/projects`);
   assert.deepEqual(await projects.json(), { projects: [{ id: first.id, title: 'Project' }] });
-  const read = ({ file, cookie }) => request(file, { headers: { cookie } });
+  const tokenResponse = await request(`${first.path}/api/projects/${first.id}/frame-token`);
+  const { token: capability } = await tokenResponse.json();
+  assert.match(capability, /^[\w-]{43}$/);
+  const preview = await request(`${first.path}/api/projects/${first.id}/preview/~${capability}`, { headers: { origin: 'null', 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' } });
+  assert.equal(preview.status, 200);
+  assert.doesNotMatch(preview.headers.get('content-security-policy'), /frame-ancestors/);
+  const html = await preview.text();
+  assert.match(html, new RegExp(`/api/video-editor/runtime/${first.id}/api/projects/${first.id}/preview/~`));
+  assert.doesNotMatch(html, /<meta name="hyperframes-preview-for-another-site"/);
+  assert.equal((await request(`${first.path}/api/projects/${first.id}/preview/~${'a'.repeat(43)}/index.html`, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 404);
+  const read = ({ file }) => request(file);
   const initial = await (await read(first)).json();
   assert.match(initial.content, /&lt;script&gt;/);
   assert.match(initial.content, /Hello &amp; goodbye/);
-  const save = ({ file, cookie }, content, version) => request(file, { method: 'PUT', headers: { cookie, origin, 'content-type': 'text/plain', 'if-match': version }, body: content });
+  const save = ({ file }, content, version) => request(file, { method: 'PUT', headers: { 'content-type': 'text/plain', 'if-match': version }, body: content });
   const edited = initial.content.replace('goodbye', 'world');
   assert.equal((await save(first, edited, initial.version)).status, 200);
   const stale = await (await read(second)).json();
   assert.equal((await save(second, stale.content + ' ', stale.version)).status, 409);
-  assert.equal((await read(second)).status, 401);
+  assert.equal((await read(second)).status, 404);
   const third = await launch();
   assert.equal((await (await read(third)).json()).content, edited);
   revoke();
   assert.equal((await read(third)).status, 401);
-});
-
-
-test('HTTPS sessions use host-only secure cookies and reject unsafe manifests', async (t) => {
-  let unsafe = false;
-  const app = createHostedEditor({
-    editorOrigin: 'https://editor.example', boardOrigin: 'https://board.example', serviceSecret: service,
-    fetchImpl: async (url, init) => {
-      if (init.method === 'POST') return Response.json({ session: token, expires_at: Math.floor(Date.now() / 1000) + 300, workspace: 'ws', project: { id: 'p', title: 'Project', aspect: '1:1', scenes: [] } });
-      if (unsafe) return Response.json({ revision: '1', files: [{ path: '../index.html', sha256: 'a'.repeat(64), size: 1 }] });
-      return new Response(null, { status: 404 });
-    },
-  });
-  t.after(() => app.close());
-  const launch = () => app.fetch(new Request('https://editor.example/launch', { method: 'POST', headers: { host: 'editor.example', origin: 'https://editor.example', 'content-type': 'application/json' }, body: JSON.stringify({ code }) }));
-  const response = await launch();
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get('set-cookie'), /^__Host-video-studio-[a-f0-9]{48}=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/);
-  unsafe = true;
-  assert.equal((await launch()).status, 502);
-});
-
-test('demo relay changes only the board transport and rejects other origins', async (t) => {
-  const options = { editorOrigin: 'https://video-editor-demo.agenticos.hk', boardOrigin: 'https://demo-company.cadencecloud.app', serviceSecret: service, boardRelay: true };
-  assert.throws(() => createHostedEditor({ ...options, boardOrigin: 'https://other.example' }), /Invalid board relay/);
-  let called;
-  const app = createHostedEditor({ ...options, fetchImpl: async (url, init) => {
-    called = { url, init };
-    return new Response(null, { status: 401 });
-  } });
-  t.after(() => app.close());
-  const response = await app.fetch(new Request(`${options.editorOrigin}/launch`, { method: 'POST', headers: { host: 'video-editor-demo.agenticos.hk', origin: options.editorOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ code }) }));
-  assert.equal(response.status, 401);
-  assert.equal(called.url, 'http://video-editor-board.internal/api/video-editor/session');
-  assert.equal(called.init.redirect, 'error');
 });

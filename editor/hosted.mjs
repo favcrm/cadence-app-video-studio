@@ -10,10 +10,8 @@ const maxFile = 16 * 1024 * 1024;
 const maxTotal = 24 * 1024 * 1024;
 const maxFiles = 128;
 const opaqueId = /^[a-f0-9]{64}$/;
-const scopes = /^\/(?:session|api\/projects)\/([a-f0-9]{48})(?:\/|$)/;
-const scopedShell = /^\/session\/[a-f0-9]{48}\/(editor-config\.js)?$/;
+const runtimePath = /^\/runtime\/([a-f0-9]{48})(\/.*)$/;
 const previewCapability = /^\/api\/projects\/[a-f0-9]{48}\/preview\/~[\w-]{43}(?:\/|$)/;
-const scopedGlobals = new Set(['/api/projects', '/api/environment/ffmpeg']);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -113,18 +111,9 @@ async function boundedBytes(response, max) {
   return Buffer.concat(chunks, size);
 }
 
-const launchHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Video Studio</title></head><body><p id="status">Opening Video Studio…</p><script>const code=location.hash.slice(1);history.replaceState(null,'',location.pathname);if(!code){document.getElementById('status').textContent='This launch link is invalid.'}else{fetch('/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code})}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(({path})=>location.replace(path)).catch(()=>{document.getElementById('status').textContent='Unable to open Video Studio. Please launch it again.'})}</script></body></html>`;
-
-export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, boardRelay = false, fetchImpl = fetch }) {
-  editorOrigin = configuredOrigin(editorOrigin, 'EDITOR_ORIGIN');
-  boardOrigin = configuredOrigin(boardOrigin, 'BOARD_ORIGIN');
-  if (editorOrigin === boardOrigin || !opaqueId.test(serviceSecret)) throw new Error('Separate editor origin and a 64-character hex service secret are required');
-  if (typeof boardRelay !== 'boolean' || (boardRelay && (editorOrigin !== 'https://video-editor-demo.agenticos.hk' || boardOrigin !== 'https://demo-company.cadencecloud.app'))) throw new Error('Invalid board relay configuration');
-  const host = new URL(editorOrigin).host;
-  const secure = editorOrigin.startsWith('https:');
-  const cookieName = (id) => `${secure ? '__Host-video-studio' : 'video-studio-loopback'}-${id}`;
+export function createHostedEditor({ fetchImpl = fetch } = {}) {
   const sessions = new Map();
-  const board = (path, token, init = {}) => fetchImpl((boardRelay ? 'http://video-editor-board.internal' : boardOrigin) + path, { ...init, redirect: 'error', headers: { ...init.headers, authorization: `Bearer ${token}` } });
+  const board = (origin, path, token, init = {}) => fetchImpl((process.env.BOARD_RELAY === 'true' ? 'http://video-editor-board.internal' : origin) + path, { ...init, redirect: 'error', headers: { ...init.headers, ...(process.env.BOARD_RELAY === 'true' ? { 'x-editor-board-origin': origin } : {}), authorization: `Bearer ${token}` } });
   async function dispose(id) {
     const session = sessions.get(id);
     if (!session) return;
@@ -137,13 +126,10 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
   }, 60000);
   timer.unref();
   async function launch(request) {
-    if (request.headers.get('origin') !== editorOrigin || request.headers.get('content-type')?.split(';')[0] !== 'application/json') return new Response('Forbidden', { status: 403 });
-    const body = await boundedBytes(request, 128).then((bytes) => JSON.parse(bytes.toString('utf8'))).catch(() => null);
-    if (!body || Object.keys(body).length !== 1 || typeof body.code !== 'string' || !opaqueId.test(body.code)) return new Response('Invalid launch', { status: 400 });
-    const redeemed = await board('/api/video-editor/session', serviceSecret, { method: 'POST', headers: { 'content-type': 'application/json', origin: request.headers.get('origin') }, body: JSON.stringify({ code: body.code }) });
-    if (!redeemed.ok) return new Response('Launch denied', { status: 401 });
-    const grant = await redeemed.json();
-    if (typeof grant.session !== 'string' || !opaqueId.test(grant.session) || !Number.isSafeInteger(grant.expires_at) || grant.expires_at * 1000 <= Date.now() || typeof grant.workspace !== 'string' || typeof grant.project?.id !== 'string') return new Response('Invalid grant', { status: 502 });
+    const grant = await boundedBytes(request, 1024 * 1024).then((bytes) => JSON.parse(bytes.toString('utf8'))).catch(() => null);
+    if (!grant || typeof grant.session !== 'string' || !opaqueId.test(grant.session) || !Number.isSafeInteger(grant.expires_at) || grant.expires_at * 1000 <= Date.now() || typeof grant.workspace !== 'string' || !grant.workspace || typeof grant.project?.id !== 'string') return new Response('Invalid grant', { status: 400 });
+    let boardOrigin;
+    try { boardOrigin = configuredOrigin(grant.board_origin, 'board_origin'); } catch { return new Response('Invalid origin', { status: 400 }); }
     const root = await mkdtemp(join(tmpdir(), 'video-studio-'));
     try {
       const dir = join(root, 'project');
@@ -151,7 +137,7 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
       let revision = '0';
       const storedBlobs = new Set();
       let savedFiles = null;
-      const response = await board('/api/video-editor/revision', grant.session);
+      const response = await board(boardOrigin, '/api/video-editor/revision', grant.session);
       if (response.status === 404) await seed(dir, grant.project);
       else {
         if (!response.ok) throw new Error('Cannot read revision');
@@ -161,7 +147,7 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
         revision = manifest.revision;
         savedFiles = JSON.stringify(manifest.files);
         for (const file of manifest.files) {
-          const blob = await board(`/api/video-editor/blobs/${file.sha256}`, grant.session);
+          const blob = await board(boardOrigin, `/api/video-editor/blobs/${file.sha256}`, grant.session);
           if (!blob.ok || (blob.headers.has('content-length') && Number(blob.headers.get('content-length')) !== file.size)) throw new Error('Cannot read blob');
           const bytes = await boundedBytes(blob, file.size);
           if (bytes.length !== file.size || digest(bytes) !== file.sha256) throw new Error('Corrupt blob');
@@ -172,10 +158,10 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
         }
       }
       const id = randomBytes(24).toString('hex');
-      const cookie = randomBytes(32).toString('hex');
-      const editor = await openEditor({ projectDir: dir, historyRoot: join(root, 'history'), editorOrigin, projectTitle: grant.project.title, projectId: id });
-      sessions.set(id, { root, dir, editor, cookie, token: grant.session, expires: grant.expires_at * 1000, revision, savedFiles, storedBlobs, queue: Promise.resolve() });
-      return Response.json({ path: `/session/${id}/` }, { headers: { 'set-cookie': `${cookieName(id)}=${cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor((grant.expires_at * 1000 - Date.now()) / 1000)}${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' } });
+      const prefix = `/api/video-editor/runtime/${id}`;
+      const editor = await openEditor({ projectDir: dir, historyRoot: join(root, 'history'), editorOrigin: boardOrigin, projectTitle: grant.project.title, projectId: id, runtimePrefix: prefix });
+      sessions.set(id, { root, dir, editor, boardOrigin, workspace: grant.workspace, token: grant.session, expires: grant.expires_at * 1000, revision, savedFiles, storedBlobs, queue: Promise.resolve() });
+      return Response.json({ id }, { headers: { 'cache-control': 'no-store' } });
     } catch (error) {
       await rm(root, { recursive: true, force: true });
       throw error;
@@ -183,40 +169,40 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
   }
   async function handle(request) {
     const url = new URL(request.url);
-    if (request.headers.get('host') !== host) return new Response('Not found', { status: 404 });
-    if (url.pathname === '/launch' && request.method === 'GET') return new Response(launchHtml, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
-    if (url.pathname === '/launch' && request.method === 'POST') return launch(request);
-    const read = request.method === 'GET' || request.method === 'HEAD';
-    if (read) {
-      const asset = await editorAsset(url.pathname);
-      if (asset) {
-        asset.headers.set('X-Content-Type-Options', 'nosniff');
-        return asset;
-      }
-    }
-    const id = scopes.exec(url.pathname)?.[1] ?? (scopedGlobals.has(url.pathname) ? request.headers.get('x-video-editor-scope') : null);
+    if (url.pathname === '/health' && request.method === 'GET') return new Response(null, { status: 204 });
+    if (url.pathname === '/open' && request.method === 'POST') return launch(request);
+    const match = runtimePath.exec(url.pathname);
+    if (!match) return new Response('Not found', { status: 404 });
+    const [, id, leaf] = match;
     const session = sessions.get(id);
-    const cookie = cookieName(id);
-    const matches = (request.headers.get('cookie') ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(`${cookie}=`));
-    const hasCookie = session && matches.length === 1 && matches[0] === `${cookie}=${session.cookie}`;
-    // The engine independently verifies this per-session preview capability. Opaque
-    // iframe resources cannot send the host cookie. Never admit tokenless reads here.
-    const hasPreviewPath = (read || request.method === 'OPTIONS') && previewCapability.test(url.pathname);
-    if (!session || (!hasCookie && !hasPreviewPath)) return new Response('Unauthorized', { status: 401 });
-    const localShell = scopedShell.exec(url.pathname);
-    if (url.pathname.startsWith('/session/') && (!read || !localShell)) return new Response('Not found', { status: 404 });
-    if (!read && !hasPreviewPath && request.headers.get('origin') !== editorOrigin) return new Response('Forbidden', { status: 403 });
+    if (!session || request.headers.get('x-editor-workspace') !== session.workspace || request.headers.get('x-editor-board-origin') !== session.boardOrigin) return new Response('Not found', { status: 404 });
+    const read = request.method === 'GET' || request.method === 'HEAD';
+    const preview = previewCapability.test(leaf) && (read || request.method === 'OPTIONS');
+    const asset = read && await editorAsset(leaf);
+    if (asset) {
+      asset.headers.set('Access-Control-Allow-Origin', '*');
+      asset.headers.set('X-Content-Type-Options', 'nosniff');
+      return asset;
+    }
+    if (leaf === '/frame' && !read) return new Response('Not found', { status: 404 });
+    if (leaf !== '/frame' && !leaf.startsWith('/api/')) return new Response('Not found', { status: 404 });
     const run = async () => {
       if (!sessions.has(id) || session.expires <= Date.now()) { await dispose(id); return new Response('Unauthorized', { status: 401 }); }
-      const check = await board('/api/video-editor/session', session.token);
+      const check = await board(session.boardOrigin, '/api/video-editor/session', session.token);
       if (check.status !== 204) { await dispose(id); return new Response('Unauthorized', { status: 401 }); }
-      const forward = new URL(request.url);
-      forward.protocol = new URL(editorOrigin).protocol;
-      forward.host = host;
-      if (localShell) forward.pathname = '/' + (localShell[1] ?? '');
+      const forward = new URL(session.boardOrigin + (leaf === '/frame' ? '/' : leaf) + url.search);
       let response;
       try {
-        response = await session.editor.app.fetch(new Request(forward, { method: request.method, headers: request.headers, body: request.body, duplex: 'half' }));
+        const headers = new Headers(request.headers);
+        headers.set('host', new URL(session.boardOrigin).host);
+        if (!read && !preview) headers.set('origin', session.boardOrigin);
+        headers.delete('cookie');
+        // A scoped preview capability is verified by the engine before data is
+        // returned. Opaque frames otherwise appear cross-site to its timeline.
+        if (preview || (leaf.startsWith('/api/') && !headers.has('sec-fetch-site'))) {
+          headers.set('sec-fetch-site', 'same-origin');
+        }
+        response = await session.editor.app.fetch(new Request(forward, { method: request.method, headers, body: request.body, duplex: 'half' }));
       } catch (error) {
         await dispose(id);
         throw error;
@@ -229,11 +215,11 @@ export function createHostedEditor({ editorOrigin, boardOrigin, serviceSecret, b
         if (session.savedFiles === fingerprint) return response;
         for (const file of files) {
           if (session.storedBlobs.has(file.sha256)) continue;
-          const result = await board(`/api/video-editor/blobs/${file.sha256}`, session.token, { method: 'PUT', headers: { 'content-length': String(file.size) }, body: contents.get(file.path) });
+          const result = await board(session.boardOrigin, `/api/video-editor/blobs/${file.sha256}`, session.token, { method: 'PUT', headers: { 'content-length': String(file.size) }, body: contents.get(file.path) });
           if (result.status !== 204) throw new Error('Cannot save blob');
           session.storedBlobs.add(file.sha256);
         }
-        const result = await board('/api/video-editor/revision', session.token, { method: 'PUT', headers: { 'content-type': 'application/json', 'if-match': `"${session.revision}"` }, body: JSON.stringify({ files }) });
+        const result = await board(session.boardOrigin, '/api/video-editor/revision', session.token, { method: 'PUT', headers: { 'content-type': 'application/json', 'if-match': `"${session.revision}"` }, body: JSON.stringify({ files }) });
         if (result.status === 409) { await dispose(id); return new Response('Revision conflict; launch again', { status: 409 }); }
         if (!result.ok) throw new Error('Cannot save revision');
         const manifest = await result.json();
@@ -265,8 +251,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const port = Number(process.env.PORT || 34891);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT');
     await readFile(fileURLToPath(new URL('./dist/index.html', import.meta.url)));
-    if (process.env.BOARD_RELAY !== undefined && !['true', 'false'].includes(process.env.BOARD_RELAY)) throw new Error('Invalid BOARD_RELAY');
-    const app = createHostedEditor({ editorOrigin: process.env.EDITOR_ORIGIN, boardOrigin: process.env.BOARD_ORIGIN, serviceSecret: process.env.EDITOR_SERVICE_SECRET, boardRelay: process.env.BOARD_RELAY === 'true' });
+    const app = createHostedEditor();
     const hostname = process.env.HOSTED_BIND || '127.0.0.1';
     if (!['127.0.0.1', '0.0.0.0'].includes(hostname)) throw new Error('Invalid HOSTED_BIND');
     const server = serve({ fetch: app.fetch, hostname, port }, () => console.log(`Video Studio listening on ${hostname}:${port}`));

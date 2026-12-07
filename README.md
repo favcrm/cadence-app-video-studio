@@ -12,8 +12,9 @@ AI-first Storyboard & Scene Video Editor for Cadence workspaces (`AOS-847`).
 
 ## Run the video editor locally
 
-The separate editor uses the real timeline, canvas, and inspector. It does not
-ship inside the Cadence screen bundle. Start it with Node 22 and pnpm:
+The full editor uses the real timeline, canvas, and inspector. Its bundle
+ships with the app-owned editor runtime, not inside the small gallery screen
+package. To edit a local composition, use Node 22 and pnpm:
 
 ```sh
 cd editor
@@ -31,20 +32,18 @@ do not proxy the local mode onto the network. The upstream editor and server
 are reused under Apache-2.0. The editor serves the original license at
 `/third-party-license`.
 
-## Run the workspace editor
+## Open the workspace editor
 
-Build as above. Run `pnpm start:hosted` with the exact `BOARD_ORIGIN` and a
-different `EDITOR_ORIGIN`. Set `EDITOR_SERVICE_SECRET` to the secret provisioned
-as `VIDEO_EDITOR_SERVICE_TOKEN` on that board. A trusted HTTPS ingress must
-preserve the editor host when forwarding to `127.0.0.1:$PORT` (default `34891`).
-Do not expose the local mode or the browser editing cache as file storage.
+Open a project from the Video Studio Projects gallery as a workspace owner.
+The editor opens on the workspace's existing board host and runs in an opaque
+sandbox. The board uses the signed-in session to authorize each operation; the
+editor never receives the board cookie. The [private runtime](editor/deployment)
+serves the bundled editor without a public hostname or editor service secret.
 
-The workspace owner launches through
-`/api/apps/<install_id>/editor/<project_record_id>` on the board. The link
-opens only the selected project. On first open, copy and timing are seeded
-from the storyboard; later opens restore the saved private revision. The
-original storyboard and its Chat, MCP, and CLI contracts are unchanged.
-The workspace editor does not replace the installed app's MP4 export.
+On first open, the editor seeds the composition from the storyboard. Later
+opens restore the saved private revision. Editor changes do not overwrite the
+original storyboard or change the Chat, MCP, or CLI tools. The workspace
+editor does not replace the installed app's MP4 export.
 
 ## Local Checks
 

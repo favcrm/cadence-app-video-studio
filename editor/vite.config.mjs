@@ -12,6 +12,8 @@ function replaceOnce(source, before, after) {
 }
 
 export default defineConfig({
+  base: './',
+  build: { rollupOptions: { output: { entryFileNames: 'assets/[hash].js', chunkFileNames: 'assets/[hash].js', assetFileNames: 'assets/[hash][extname]' } } },
   define: { __STUDIO_VERSION__: JSON.stringify('video-studio') },
   plugins: [{
     name: 'video-editor-shell',
@@ -23,17 +25,27 @@ export default defineConfig({
       }
       if (module.startsWith(studioModule.slice(0, studioModule.lastIndexOf('/') + 1)) &&
           source.includes('function studioApiFetch(input, init) {')) {
-        return { code: replaceOnce(source,
+        source = replaceOnce(source,
           'return globalThis.fetch(input, { ...init, credentials: studioApiCredentials() });',
-          `const scope = globalThis.__VIDEO_STUDIO_SCOPE__;
-  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-  if (scope && typeof input === "string" && input.startsWith("/api/")) headers.set("X-Video-Editor-Scope", scope);
-  return globalThis.fetch(input, { ...init, headers, credentials: studioApiCredentials() });`), map: null };
+          'return globalThis.__VIDEO_STUDIO_FETCH__ ? globalThis.__VIDEO_STUDIO_FETCH__(input, init) : globalThis.fetch(input, { ...init, credentials: studioApiCredentials() });');
+        source = replaceOnce(source,
+          'return `/api/projects/${encodeProjectId(projectId)}${normalizedSuffix}`;',
+          'return `${globalThis.__VIDEO_STUDIO_PREFIX__ ?? ""}/api/projects/${encodeProjectId(projectId)}${normalizedSuffix}`;');
+        return { code: source, map: null };
+      }
+      if (module.startsWith(studioModule.slice(0, studioModule.lastIndexOf('/') + 1)) && source.includes('var PREVIEW_PATH = ')) {
+        source = replaceOnce(source,
+          'var PREVIEW_PATH = /^(\\/api\\/projects\\/[^/?#]+)\\/preview',
+          'var PREVIEW_PATH = /^((?:\\/api\\/video-editor\\/runtime\\/[a-f0-9]{48})?\\/api\\/projects\\/[^/?#]+)\\/preview');
+        return { code: source, map: null };
       }
       if (module !== studioModule) return;
       // Keep the editor intact. Adapt only the pinned launch and product shell.
       source = replaceOnce(source, 'jsx224(HyperframesLogo, {})', 'jsx224("strong", { children: "Video Studio" })');
-      source = replaceOnce(source, 'className: "text-step-12 font-medium text-text-1", children: projectId', 'className: "text-step-12 font-medium text-text-1", children: globalThis.__VIDEO_STUDIO_PROJECT_TITLE__');
+      source = replaceOnce(source, 'className: "text-step-12 font-medium text-text-1", children: projectId', 'className: "text-step-12 font-medium text-text-1", children: "Video Studio"');
+      // Hosted projects are revision-fenced and do not expose the local file watcher.
+      source = replaceOnce(source, 'function sseFileChangeChannel(onDelivery, onReconnect) {',
+        'function sseFileChangeChannel(onDelivery, onReconnect) {\n  if (globalThis.__VIDEO_STUDIO_PREFIX__) return () => {};');
       source = replaceOnce(source, '/* @__PURE__ */ jsx224(OpenInDesktopButton, {}),', '');
       source = replaceOnce(source, '/* @__PURE__ */ jsx98(OpenInDesktopButton, { placement: "storyboard" })', 'null');
       source = replaceOnce(source, '/* @__PURE__ */ jsx224(QuickShare, { beforeShare }),', '');
