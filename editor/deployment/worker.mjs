@@ -2,7 +2,8 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { RELAY_HOST, relayBoard, routeRequest } from './boundary.mjs';
 
 const PORT = 8080;
-const STARTUP_TIMEOUT_MS = 30_000;
+const STARTUP_TIMEOUT_MS = 75_000;
+const INACTIVITY_TIMEOUT_MS = 10 * 60_000;
 
 export class BoardRelay extends WorkerEntrypoint {
   fetch(request) { return relayBoard(request); }
@@ -25,8 +26,15 @@ export class EditorContainer extends DurableObject {
     const container = this.ctx.container;
     if (!container) throw new Error('Container unavailable');
     if (!container.running) {
+      this.inactivityConfigured = false;
       await container.interceptOutboundHttp(RELAY_HOST, this.ctx.exports.BoardRelay);
       container.start({ image: container.images.base, instance: 'lite', enableInternet: false, env: { BOARD_RELAY: 'true' } });
+    }
+    // The editor session lives in this process. Cloudflare drops the idle
+    // timeout when its Durable Object restarts, even if the process is warm.
+    if (!this.inactivityConfigured) {
+      await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
+      this.inactivityConfigured = true;
     }
     const port = container.getTcpPort(PORT);
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;

@@ -15,11 +15,19 @@ const workerPlatform = registerHooks({
 const { EditorContainer } = await import('./worker.mjs');
 workerPlatform.deregister();
 
-test('a cold launch waits for HTTP readiness and streams the launch to the container', async (t) => {
+test('a slow cold launch and a resumed object serve the same warm HTTP container', async (t) => {
   let probes = 0;
+  const now = Date.now.bind(Date);
+  let elapsed = 0;
+  t.mock.method(Date, 'now', () => now() + elapsed);
   const server = createServer(async (request, response) => {
     if (request.url === '/health') {
-      response.writeHead(++probes === 1 ? 503 : 204).end();
+      if (++probes === 1) {
+        elapsed = 49_000; // Cloudflare took this long to provision the live canary.
+        response.writeHead(503).end();
+      } else {
+        response.writeHead(204).end();
+      }
       return;
     }
     let body = '';
@@ -34,6 +42,7 @@ test('a cold launch waits for HTTP readiness and streams the launch to the conta
   await once(server, 'listening');
   const address = `127.0.0.1:${server.address().port}`;
   let starts = 0;
+  let inactivityMs = 0;
   const container = {
     running: false,
     images: { base: 'test-image' },
@@ -43,8 +52,12 @@ test('a cold launch waits for HTTP readiness and streams the launch to the conta
       starts++;
       this.running = true;
     },
+    async setInactivityTimeout(ms) {
+      inactivityMs = ms;
+    },
     getTcpPort(port) {
       assert.equal(port, 8080);
+      assert(inactivityMs >= 5 * 60_000, 'the editor must survive a normal editing pause');
       return { fetch(input, init) {
         const request = new Request(input, init);
         const url = new URL(request.url);
@@ -53,7 +66,8 @@ test('a cold launch waits for HTTP readiness and streams the launch to the conta
       } };
     },
   };
-  const object = new EditorContainer({ container, exports: { BoardRelay: {} } });
+  const ctx = { container, exports: { BoardRelay: {} } };
+  const object = new EditorContainer(ctx);
   const makeRequest = (body) => new Request('https://video-editor-runtime.internal/open?fixture=1', {
     method: 'POST', headers: { host: 'video-editor-runtime.internal', 'x-editor-workspace': 'ws-fixture' }, body,
   });
@@ -66,5 +80,10 @@ test('a cold launch waits for HTTP readiness and streams the launch to the conta
     });
   }
   assert.equal(probes, 2);
+  inactivityMs = 0; // Cloudflare gives a restarted Durable Object no timeout.
+  const resumed = new EditorContainer(ctx);
+  const reply = await resumed.fetch(makeRequest('after a pause'));
+  assert.equal(reply.status, 201);
+  assert.equal((await reply.json()).body, 'after a pause');
   assert.equal(starts, 1);
 });
