@@ -26,16 +26,13 @@ Its only egress is the fixed `video-editor-board.internal` relay to the Demo
 board's private editor API. It accepts browser traffic only at
 `https://video-editor-demo.agenticos.hk`; no Workers or preview subdomains.
 
-After the reviewed app commit reaches `main`, the operator runs
-`deploy-editor-demo.yml` behind the repository's `production` environment.
-It builds and qualifies the image from that exact commit and dry-runs the
-pinned Cloudflare deployment toolchain. `execute=true` additionally needs
-`CLOUDFLARE_API_TOKEN` (Demo service Worker, its route and container registry)
-and a 64-character lowercase hex `EDITOR_SERVICE_SECRET` in that environment.
-The secret must match `DEMO_VIDEO_EDITOR_SERVICE_TOKEN` in the platform's
-protected tenant release environment. The workflow pushes the tested image
-and deploys its registry digest, not a mutable image tag. Do not publish
-the container port directly or put the secret in the build context.
+The operator runs [`deploy-editor-demo.yml` in AgenticOS](https://github.com/agenticos-stack/agenticos-v2/actions/workflows/deploy-editor-demo.yml)
+using AgenticOS's existing `production` environment. Video Studio does not
+need deploy credentials or an environment of its own. Editor releases pin a
+reviewed commit from this repository's `main`, qualify that exact image, and
+deploy its registry digest, not a mutable image tag. Confirm the workflow's
+dry run before dispatching with `execute=true`. Do not publish the container
+port directly or put a secret in the build context.
 
 Before enabling the Demo board connection, inspect the Workflow result and
 verify the editor origin serves the intended build. Apply the existing Demo
