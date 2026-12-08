@@ -11,7 +11,8 @@ export class BoardRelay extends WorkerEntrypoint {
 
 export class EditorContainer extends DurableObject {
   async fetch(request) {
-    this.starting ??= this.ensureReady().finally(() => { this.starting = null; });
+    const exportEnabled = request.headers.get('x-editor-export-enabled') === 'true';
+    this.starting ??= this.ensureReady(exportEnabled).finally(() => { this.starting = null; });
     await this.starting;
     // The board uses HTTPS; the private container listener speaks HTTP.
     const url = new URL(request.url);
@@ -22,13 +23,16 @@ export class EditorContainer extends DurableObject {
     return this.ctx.container.getTcpPort(PORT).fetch(forwarded);
   }
 
-  async ensureReady() {
+  async ensureReady(exportEnabled) {
     const container = this.ctx.container;
     if (!container) throw new Error('Container unavailable');
     if (!container.running) {
       this.inactivityConfigured = false;
       await container.interceptOutboundHttp(RELAY_HOST, this.ctx.exports.BoardRelay);
-      container.start({ image: container.images.base, instance: 'lite', enableInternet: false, env: { BOARD_RELAY: 'true' } });
+      container.start({
+        image: container.images.base, instance: exportEnabled ? 'basic' : 'lite', enableInternet: false,
+        env: { BOARD_RELAY: 'true', EDITOR_EXPORT_CAPACITY: String(exportEnabled) },
+      });
     }
     // The editor session lives in this process. Cloudflare drops the idle
     // timeout when its Durable Object restarts, even if the process is warm.

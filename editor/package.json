@@ -13,6 +13,7 @@
     "@hono/node-server": "2.1.6",
     "@hyperframes/core": "0.10.15",
     "@hyperframes/lint": "0.10.15",
+    "@hyperframes/producer": "0.10.15",
     "@hyperframes/studio": "0.10.15",
     "@hyperframes/studio-server": "0.10.15",
     "gsap": "3.15.0",

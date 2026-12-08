@@ -51,10 +51,11 @@ export default defineConfig({
       source = replaceOnce(source, '/* @__PURE__ */ jsx224(QuickShare, { beforeShare }),', '');
       source = replaceOnce(source, '/* @__PURE__ */ jsx128(StudioAgentTools, {}),', '');
       source = replaceOnce(source, 'children: /* @__PURE__ */ jsx211(StudioFeedbackCard, {})', 'children: null');
-      // Video export in this host is not provisioned. Do not offer a cloud substitute.
       source = replaceOnce(source, '"HyperFrame Lint Results"', '"Composition lint results"');
-      source = replaceOnce(source, 'label: ffmpegMissing ? "FFmpeg is not installed. Opens the Renders panel with the install command."', 'label: ffmpegMissing ? "Export is not available in this editor."');
-      source = replaceOnce(source, '"data-testid": "header-export",\n              disabled: isRendering,', '"data-testid": "header-export",\n              disabled: true,');
+      source = replaceOnce(source, 'label: ffmpegMissing ? "FFmpeg is not installed. Opens the Renders panel with the install command."', 'label: globalThis.__VIDEO_STUDIO_EXPORT_ENABLED__ ? "Export the saved revision as MP4" : ffmpegMissing ? "Export is not available in this editor."');
+      source = replaceOnce(source, '"data-testid": "header-export",\n              disabled: isRendering,', '"data-testid": "header-export",\n              disabled: !globalThis.__VIDEO_STUDIO_EXPORT_ENABLED__,');
+      source = replaceOnce(source, 'if (isRendering) return;\n                setRightPanelTab("renders");', 'if (globalThis.__VIDEO_STUDIO_EXPORT_ENABLED__) { onExport?.(); return; }\n                if (isRendering) return;\n                setRightPanelTab("renders");');
+      source = replaceOnce(source, 'then(() => renderQueue.startRender(void 0))', 'then(() => globalThis.__VIDEO_STUDIO_START_EXPORT__?.(projectId))');
       return { code: source, map: null };
     },
   }],

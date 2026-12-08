@@ -36,7 +36,7 @@ export async function editorAsset(path) {
   return animation ? sendFile(join(gsap, animation[1]), mime.js) : null;
 }
 
-export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT, editorOrigin, projectTitle, projectId = 'project', runtimePrefix = '' }) {
+export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTORY_ROOT, editorOrigin, projectTitle, projectId = 'project', runtimePrefix = '', exportEnabled = false }) {
   const dir = await realpath(projectDir);
   if (!(await lstat(join(dir, 'index.html'))).isFile()) throw new Error('Project must contain a regular index.html file.');
   const title = projectTitle ?? basename(dir);
@@ -88,6 +88,7 @@ export async function openEditor({ projectDir, port, historyRoot = DEFAULT_HISTO
     const html = await readFile(fileURLToPath(new URL('index.html', bundled)), 'utf8');
     const config = `<script>
 globalThis.__VIDEO_STUDIO_PREFIX__=${JSON.stringify(runtimePrefix)};
+globalThis.__VIDEO_STUDIO_EXPORT_ENABLED__=${JSON.stringify(exportEnabled)};
 globalThis.__HF_STUDIO_ENV__={VITE_STUDIO_OPAQUE_PREVIEW_ENABLED:true,VITE_STUDIO_API_SAME_ORIGIN_CREDENTIALS:false};
 globalThis.__HF_CLI_TELEMETRY_DISABLED=true;
 (() => {
@@ -108,6 +109,10 @@ globalThis.__HF_CLI_TELEMETRY_DISABLED=true;
     port.start();
     resolvePort(port);
   });
+  Object.defineProperty(globalThis, '__VIDEO_STUDIO_DOWNLOAD__', {value: async (path) => {
+    const port = await ready;
+    port.postMessage({type:'download', path});
+  }});
   Object.defineProperty(globalThis, '__VIDEO_STUDIO_FETCH__', {value: async (input, init) => {
     const request = new Request(input instanceof Request ? input : new URL(input, location.href), init);
     const url = new URL(request.url);

@@ -29,6 +29,7 @@ export async function routeRequest(request, env) {
   if (url.origin !== 'https://video-editor-runtime.internal') return new Response('Not found', { status: 404 });
   let workspace = request.headers.get('x-editor-workspace');
   let origin = request.headers.get('x-editor-board-origin');
+  let exportEnabled = false;
   if (url.pathname === '/health' && request.method === 'GET') {
     return typeof workspace === 'string' && workspace.length > 0 && workspace.length <= 256 && placementOrigin(origin)
       ? new Response(null, { status: 204 }) : new Response('Invalid placement', { status: 503 });
@@ -37,10 +38,13 @@ export async function routeRequest(request, env) {
     const grant = await request.clone().json().catch(() => null);
     workspace = grant?.workspace;
     origin = grant?.board_origin;
+    exportEnabled = grant?.export_mp4 === true;
   } else if (!/^\/runtime\/[a-f0-9]{48}\/.+/.test(url.pathname)) return new Response('Not found', { status: 404 });
   if (typeof workspace !== 'string' || !workspace || workspace.length > 256 || !placementOrigin(origin)) return new Response('Invalid placement', { status: 400 });
   const headers = new Headers(request.headers);
   headers.set('x-editor-workspace', workspace);
   headers.set('x-editor-board-origin', origin);
+  headers.delete('x-editor-export-enabled');
+  if (exportEnabled) headers.set('x-editor-export-enabled', 'true');
   return env.EDITOR_CONTAINER.getByName(workspace).fetch(new Request(request, { headers }));
 }
