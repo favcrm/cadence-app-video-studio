@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { editorAsset, openEditor } from './server.mjs';
+import { createExportJobs, renderMp4 } from './export-jobs.mjs';
 
 const maxFile = 16 * 1024 * 1024;
 const maxTotal = 24 * 1024 * 1024;
@@ -111,13 +112,28 @@ async function boundedBytes(response, max) {
   return Buffer.concat(chunks, size);
 }
 
-export function createHostedEditor({ fetchImpl = fetch } = {}) {
+export function createHostedEditor({ fetchImpl = fetch, render = renderMp4, exportCapacity = true } = {}) {
   const sessions = new Map();
   const board = (origin, path, token, init = {}) => fetchImpl((process.env.BOARD_RELAY === 'true' ? 'http://video-editor-board.internal' : origin) + path, { ...init, redirect: 'error', headers: { ...init.headers, ...(process.env.BOARD_RELAY === 'true' ? { 'x-editor-board-origin': origin } : {}), authorization: `Bearer ${token}` } });
+  const exports = createExportJobs(render);
+  async function materialize(origin, token, files, dir, storedBlobs) {
+    validateFiles(files);
+    for (const file of files) {
+      const blob = await board(origin, `/api/video-editor/blobs/${file.sha256}`, token);
+      if (!blob.ok || (blob.headers.has('content-length') && Number(blob.headers.get('content-length')) !== file.size)) throw new Error('Cannot read blob');
+      const bytes = await boundedBytes(blob, file.size);
+      if (bytes.length !== file.size || digest(bytes) !== file.sha256) throw new Error('Corrupt blob');
+      const path = join(dir, file.path);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes, { flag: 'wx' });
+      storedBlobs?.add(file.sha256);
+    }
+  }
   async function dispose(id) {
     const session = sessions.get(id);
     if (!session) return;
     sessions.delete(id);
+    await exports.remove(session);
     await session.editor.close();
     await rm(session.root, { recursive: true, force: true });
   }
@@ -143,24 +159,15 @@ export function createHostedEditor({ fetchImpl = fetch } = {}) {
         if (!response.ok) throw new Error('Cannot read revision');
         const manifest = await response.json();
         if (typeof manifest.revision !== 'string' || !manifest.revision || /["\r\n]/.test(manifest.revision)) throw new Error('Invalid revision');
-        validateFiles(manifest.files);
         revision = manifest.revision;
         savedFiles = JSON.stringify(manifest.files);
-        for (const file of manifest.files) {
-          const blob = await board(boardOrigin, `/api/video-editor/blobs/${file.sha256}`, grant.session);
-          if (!blob.ok || (blob.headers.has('content-length') && Number(blob.headers.get('content-length')) !== file.size)) throw new Error('Cannot read blob');
-          const bytes = await boundedBytes(blob, file.size);
-          if (bytes.length !== file.size || digest(bytes) !== file.sha256) throw new Error('Corrupt blob');
-          const path = join(dir, file.path);
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, bytes, { flag: 'wx' });
-          storedBlobs.add(file.sha256);
-        }
+        await materialize(boardOrigin, grant.session, manifest.files, dir, storedBlobs);
       }
       const id = randomBytes(24).toString('hex');
       const prefix = `/api/video-editor/runtime/${id}`;
-      const editor = await openEditor({ projectDir: dir, historyRoot: join(root, 'history'), editorOrigin: boardOrigin, projectTitle: grant.project.title, projectId: id, runtimePrefix: prefix });
-      sessions.set(id, { root, dir, editor, boardOrigin, workspace: grant.workspace, token: grant.session, expires: grant.expires_at * 1000, revision, savedFiles, storedBlobs, queue: Promise.resolve() });
+      const exportEnabled = exportCapacity && grant.export_mp4 === true;
+      const editor = await openEditor({ projectDir: dir, historyRoot: join(root, 'history'), editorOrigin: boardOrigin, projectTitle: grant.project.title, projectId: id, runtimePrefix: prefix, exportEnabled });
+      sessions.set(id, { root, dir, editor, boardOrigin, workspace: grant.workspace, token: grant.session, expires: grant.expires_at * 1000, revision, savedFiles, storedBlobs, exportEnabled, queue: Promise.resolve() });
       return Response.json({ id }, { headers: { 'cache-control': 'no-store' } });
     } catch (error) {
       await rm(root, { recursive: true, force: true });
@@ -190,6 +197,19 @@ export function createHostedEditor({ fetchImpl = fetch } = {}) {
       if (!sessions.has(id) || session.expires <= Date.now()) { await dispose(id); return new Response('Unauthorized', { status: 401 }); }
       const check = await board(session.boardOrigin, '/api/video-editor/session', session.token);
       if (check.status !== 204) { await dispose(id); return new Response('Unauthorized', { status: 401 }); }
+      const exportPath = `/api/projects/${id}/export`;
+      if (session.exportEnabled && leaf === exportPath && request.method === 'POST') {
+        const saved = await board(session.boardOrigin, '/api/video-editor/revision', session.token);
+        if (saved.status === 404) return Response.json({ error: 'Save an edit before exporting.' }, { status: 409 });
+        if (!saved.ok) return Response.json({ error: 'The saved revision is unavailable.' }, { status: 502 });
+        const { revision, files } = await saved.json();
+        if (revision !== session.revision) return Response.json({ error: 'The project changed. Reopen it before exporting.' }, { status: 409 });
+        return exports.start(session, revision, (dir) => materialize(session.boardOrigin, session.token, files, dir));
+      }
+      if (session.exportEnabled && request.method === 'GET' && leaf.startsWith(`${exportPath}/`)) {
+        const match = /^([a-f0-9]{48})(\/download)?$/.exec(leaf.slice(exportPath.length + 1));
+        if (match) return exports.read(session, match[1], Boolean(match[2]));
+      }
       const forward = new URL(session.boardOrigin + (leaf === '/frame' ? '/' : leaf) + url.search);
       let response;
       try {
@@ -251,7 +271,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const port = Number(process.env.PORT || 34891);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT');
     await readFile(fileURLToPath(new URL('./dist/index.html', import.meta.url)));
-    const app = createHostedEditor();
+    const app = createHostedEditor({ exportCapacity: process.env.EDITOR_EXPORT_CAPACITY !== 'false' });
     const hostname = process.env.HOSTED_BIND || '127.0.0.1';
     if (!['127.0.0.1', '0.0.0.0'].includes(hostname)) throw new Error('Invalid HOSTED_BIND');
     const server = serve({ fetch: app.fetch, hostname, port }, () => console.log(`Video Studio listening on ${hostname}:${port}`));

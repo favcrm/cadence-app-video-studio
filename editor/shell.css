@@ -3,3 +3,21 @@ html, body, #root {
   height: 100%;
   margin: 0;
 }
+
+.export-dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid GrayText;
+  border-radius: .5rem;
+  background: Canvas;
+  color: CanvasText;
+  color-scheme: light dark;
+  font: .875rem/1.5 system-ui, sans-serif;
+}
+
+.export-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.export-dialog h2 { margin: 0; font-size: 1rem; }
+.export-dialog p { margin: .5rem 0 1rem; }
+.export-dialog-actions { display: flex; justify-content: end; gap: .5rem; }
+.export-dialog button { font: inherit; padding: .25rem .75rem; }

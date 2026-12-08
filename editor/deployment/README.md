@@ -6,7 +6,7 @@ This image runs only the hosted editor entrypoint. The editor listens on port 80
 docker build --platform linux/amd64 -f deployment/Dockerfile -t video-studio-editor:local .
 ```
 
-The Node image is digest-pinned and the editor dependencies are installed from the frozen lockfile. The container filesystem is ephemeral: editor sessions and unsaved work disappear on restart; saved revisions live on the board. Export is unavailable.
+The Node image is digest-pinned and the editor dependencies are installed from the frozen lockfile. Saved revisions live on the board. A board that enables MP4 export renders the current saved revision in its private editor container. Download the file before closing the session; render results and unsaved work do not survive a restart.
 
 The private `video-editor-runtime` Worker routes trusted placements to a
 workspace-specific container. Containers have no general Internet access;

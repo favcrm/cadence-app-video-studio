@@ -17,15 +17,17 @@ test('relay forwards only scoped board operations without ambient credentials', 
 test('private routing selects a workspace and carries trusted placement', async () => {
   let selected, forwarded;
   const env = { EDITOR_CONTAINER: { getByName(name) { selected = name; return { fetch(request) { forwarded = request; return new Response('ok'); } }; } } };
-  const grant = { workspace: 'ws-a', board_origin: 'https://tenant.example' };
+  const grant = { workspace: 'ws-a', board_origin: 'https://tenant.example', export_mp4: true };
   assert.equal((await routeRequest(new Request('https://video-editor-runtime.internal/open', { method: 'POST', body: JSON.stringify(grant) }), env)).status, 200);
   assert.equal(selected, 'ws-a');
   assert.equal(forwarded.headers.get('x-editor-board-origin'), grant.board_origin);
-  const headers = { 'x-editor-workspace': 'ws-b', 'x-editor-board-origin': grant.board_origin };
+  assert.equal(forwarded.headers.get('x-editor-export-enabled'), 'true');
+  const headers = { 'x-editor-workspace': 'ws-b', 'x-editor-board-origin': grant.board_origin, 'x-editor-export-enabled': 'true' };
   assert.equal((await routeRequest(new Request('https://video-editor-runtime.internal/health', { headers }), env)).status, 204);
   assert.equal((await routeRequest(new Request('https://video-editor-runtime.internal/health'), env)).status, 503);
   assert.equal((await routeRequest(new Request(`https://video-editor-runtime.internal/runtime/${'a'.repeat(48)}/frame`, { headers }), env)).status, 200);
   assert.equal(selected, 'ws-b');
+  assert.equal(forwarded.headers.get('x-editor-export-enabled'), null);
   assert.equal((await routeRequest(new Request('https://other.example/open', { method: 'POST', body: JSON.stringify(grant) }), env)).status, 404);
   assert.equal((await routeRequest(new Request(`https://video-editor-runtime.internal/runtime/${'a'.repeat(48)}/frame`), env)).status, 400);
 });
