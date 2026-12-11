@@ -1,7 +1,7 @@
 ---
 app: video-studio
 title: Video Studio
-version: '0.5.0'
+version: '0.5.1'
 summary: Storyboard and scene video studio for AI Reels, brand-safe captions, animated playback, default-model AI clip insertion, and R2 media pointers.
 needs:
   connections: []
@@ -32,7 +32,26 @@ listing:
       title: 影片工作室
       tagline: 以分鏡與品牌規範生成及剪輯短片，支援畫布即時預覽與微調
       summary: 將提示詞、動態範本與 Social Content 草稿轉換為多分鏡短片；共享工作區品牌資料夾（global/brands），支援對話畫布預覽與快速編輯，並把成片指標安全存放於工作區檔案。
+      about: 影片工作室將提示詞、動態範本與 Social Content 草稿轉換為多分鏡短片。您可在精簡的分鏡工作台編輯場景、時間軸、中英文字幕與音訊軌道，並與 Social Content 共用工作區品牌資料夾（global/brands）；同時支援於對話畫布直接預覽與快速修改，所有算圖完成的 MP4 指標均經過驗證並安全存放於工作區檔案。
+      can:
+        - 製作並編輯 9:16、16:9 與 1:1 比例的多分鏡短片腳本
+        - 與 Social Content 共用工作區品牌資料夾（global/brands）及品牌規範
+        - 於對話畫布（canvas_open）內即時預覽並快速微調分鏡內容
+        - 向 Agent Chat UI、MCP 與 CLI 公開分鏡操作及專屬技能
+    zh-HK:
+      title: 影片工作室
+      tagline: 以分鏡腳本及品牌規範製作、剪輯與檢查短片
+      summary: 將提示詞、動態範本及 Social Content 草稿轉化為多分鏡短片，支援中英字幕編輯、畫布即時預覽與匯出 MP4，並把成片指標安全存於工作區檔案。
+      about: 影片工作室將提示詞、動態範本及 Social Content 草稿轉化為多分鏡短片分鏡腳本。您可在精簡的工作台編輯場景、時長、中英文字幕及音軌，與 Social Content 共享工作區品牌指南（global/brands），並直接於對話畫布即時預覽及快速修改，同時將所有已算圖的 MP4 儲存指標安全保存於工作區檔案內。
+      can:
+        - 編寫及剪輯 9:16、16:9 與 1:1 格式的多分鏡短片腳本
+        - 與 Social Content 共享工作區品牌指南（global/brands）及安全規範
+        - 直接於對話畫布（canvas_open）內即時預覽及快速編輯場景
+        - 向 Agent 對話介面、MCP 及 CLI 提供分鏡操作與專屬技能
   changes:
+    - version: '0.5.1'
+      notes:
+        - Add Hong Kong Traditional Chinese (zh-HK) listing copy and complete zh-TW listing details
     - version: '0.5.0'
       notes:
         - Open an editable project in the full video editor from Projects when enabled for the workspace
@@ -50,11 +69,6 @@ listing:
         - Drag to reorder or trim scenes, or use the timeline buttons with a keyboard
         - Attach verified Workspace clips without leaving Studio
         - Export and download a silent portrait MP4 for an exact saved edit
-    - version: '0.3.0'
-      notes:
-        - Open Video Studio to a portrait-first Projects gallery with templates, blank projects, and recent drafts
-        - Import an editable storyboard from an assigned ticket as a private project draft
-        - Use shared storyboard tools across Chat, Workspace MCP, and the hosted CLI
 ---
 
 # Video Studio
